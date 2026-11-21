@@ -16,6 +16,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.int.config.ts",
     "db:generate": "drizzle-kit generate",
     "db:generate:custom": "drizzle-kit generate --custom --name=extensions",
     "db:migrate": "drizzle-kit migrate",
@@ -28,9 +30,12 @@
   },
   "devDependencies": {
     "@learnloop/config": "workspace:*",
+    "@learnloop/testing": "workspace:*",
+    "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
-    "typescript": "^5.8.0"
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.7"
   }
 }

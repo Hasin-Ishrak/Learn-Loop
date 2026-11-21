@@ -229,7 +229,8 @@ Root `package.json` (Turborepo):
 | `pnpm dev` | Runs `dev` in workspaces that define it (currently server) |
 | `pnpm build` | Turbo `build`, dependency-aware (`^build`) |
 | `pnpm lint` | Turbo `lint` |
-| `pnpm test` | Turbo `test` (depends on `^build`) |
+| `pnpm test` | Turbo `test` — fast unit tests only, no Docker needed |
+| `pnpm test:integration` | Turbo `test:integration` — requires Docker Desktop running |
 | `pnpm infra:up` | Start local infra (Postgres/Redis/Mailpit) and wait for health |
 | `pnpm infra:down` | Stop/remove containers, keep volumes |
 | `pnpm infra:reset` | **Destructive:** `down -v`, deletes DB/Redis data |
@@ -346,25 +347,53 @@ Details and troubleshooting: `infra/README.md`.
 
 ## 8. Testing
 
-- `apps/server/src/common/config/env.test.ts`
-  - valid env parses and defaults apply
-  - missing `DATABASE_URL` throws `EnvValidationError` listing the variable
-- `apps/server/src/app.e2e.test.ts`
-  - boots the real `AppModule` without listening
-  - `GET /health/live` returns 200, body `{status:"ok"}`, and an `x-request-id` header
+Two tiers:
 
-Vitest uses **SWC** (`unplugin-swc` + `@swc/core`) because Vitest's default
-esbuild transform does not emit `design:paramtypes`, which Nest dependency
-injection needs. This is test-only; the server itself is compiled with `tsc`.
+| Tier | Files | Command | Docker? |
+|---|---|---|---|
+| Unit | `*.test.ts` (never `*.int.test.ts`) | `pnpm test` | No |
+| Integration | `*.int.test.ts` only | `pnpm test:integration` | Yes |
+
+- **Unit tests** are fast and use fakes; `pnpm test` must pass with Docker
+  stopped. Each package's `vitest.config.ts` excludes `**/*.int.test.ts`.
+- **Integration tests** use real throwaway containers via the framework-free
+  helpers in `@learnloop/testing` (`startPostgres`, `startRedis`,
+  `startIntegrationEnvironment`). They are configured by a separate
+  `vitest.int.config.ts` per package with `globalSetup`, `testTimeout` /
+  `hookTimeout` of 120 s, and `fileParallelism: false`.
+- Containers start **once per test run** via Vitest `globalSetup` (simpler
+  than per-file `beforeAll`, which would create one container per file). The
+  global setup copies connection URLs into `process.env` (`TEST_POSTGRES_*`,
+  `TEST_REDIS_URL`) before workers start; teardown stops every container.
+  Testcontainers' Ryuk reaper stays enabled — never disable it.
+- If Docker is unavailable the helpers throw a clear error instead of hanging.
+- `packages/db/src/database.int.test.ts`: migrations are idempotent, extensions
+  exist, the app role is `NOSUPERUSER`/`NOBYPASSRLS` with DML but no DDL, and
+  `vector` / `pg_trgm` smoke queries work.
+- `apps/server/src/queue.int.test.ts`: BullMQ job idempotency and retry/backoff
+  against a throwaway Redis, without booting Nest.
+- `apps/server/src/common/config/env.test.ts` and `app.e2e.test.ts` are unit
+  tests; Vitest there uses **SWC** (`unplugin-swc` + `@swc/core`) because the
+  default esbuild transform drops decorator metadata. The server itself is
+  compiled with `tsc`.
 
 Run:
 
 ```powershell
-pnpm --filter @learnloop/server test
+pnpm test                # unit only; Docker not required
+pnpm test:integration    # requires Docker Desktop
+pnpm --filter @learnloop/db test:integration
+pnpm --filter @learnloop/server test:integration
+docker ps                # verify no test containers remain
 ```
 
-No test touches the database yet; `learnloop_test` on `localhost:5432` exists
-for the upcoming `packages/db` integration tests.
+> **Keep in sync:** `startPostgres()` in `packages/testing/src/postgres.ts`
+> duplicates the extension and privilege SQL from
+> `infra/postgres/init/02-extensions.sh` and `03-privileges.sh`. If either dev
+> script changes, update the helper too (deliberately not shared, because
+> changing the dev init scripts would require `pnpm infra:reset`). The helper
+> also resolves `packages/db/migrations` locally rather than depending on
+> `@learnloop/db`, to avoid a Turbo cycle.
 
 ---
 
@@ -423,6 +452,19 @@ for the upcoming `packages/db` integration tests.
     `@learnloop/shared` (`HealthResponseSchema`). No unvalidated API data in
     components.
 26. **Ports:** web dev server 5173, API 3000. Web uses `VITE_API_URL`.
+27. **Two test tiers:** unit tests are `*.test.ts` and must pass without
+    Docker; integration tests are `*.int.test.ts` and use the helpers in
+    `@learnloop/testing`. Never put a container-backed test in a unit file.
+28. **Integration containers start in Vitest `globalSetup`,** not per file;
+    never disable the Testcontainers Ryuk reaper.
+29. **Keep privilege/extension SQL in sync** between
+    `infra/postgres/init/02-extensions.sh` + `03-privileges.sh` and
+    `packages/testing/src/postgres.ts`.
+30. `@learnloop/testing` does **not** depend on `@learnloop/db` (Turbo cycle);
+    it resolves `packages/db/migrations` via a local path constant.
+31. `packages/shared` contains only Zod schemas, types and constants — no
+    Node-only or browser-only code. Single source of truth: derive types from
+    Zod with `z.infer`, derive Zod enums from const arrays.
 
 ---
 
@@ -436,6 +478,8 @@ apps/server/
   tsconfig.json
   tsconfig.build.json
   vitest.config.ts
+  vitest.int.config.ts
+  vitest.global-setup.ts
   src/
     main.api.ts
     main.worker.ts
@@ -444,6 +488,7 @@ apps/server/
     worker.module.ts
     scheduler.module.ts
     app.e2e.test.ts
+    queue.int.test.ts
     common/
       config/env.ts
       config/env.test.ts
@@ -466,10 +511,14 @@ packages/db/
   tsconfig.build.json
   drizzle.config.ts
   .env.example
+  vitest.config.ts
+  vitest.int.config.ts
+  vitest.global-setup.ts
   src/
     schema.ts
     client.ts
     index.ts
+    database.int.test.ts
     scripts/check.ts
   migrations/
     0000_plain_talkback.sql
@@ -478,16 +527,37 @@ packages/db/
     meta/0000_snapshot.json
     meta/0001_snapshot.json
 
+packages/testing/
+  package.json
+  tsconfig.json
+  tsconfig.build.json
+  src/
+    index.ts
+    credentials.ts            # test-only passwords
+    paths.ts                  # local path to packages/db/migrations
+    postgres.ts               # startPostgres() + duplicated privilege SQL
+    redis.ts                  # startRedis()
+    environment.ts            # startIntegrationEnvironment() (no Vitest imports)
+
 packages/shared/
   package.json
   tsconfig.json
   tsconfig.build.json
-  src/index.ts
-  src/schemas/health.ts
+  src/
+    index.ts
+    health/index.ts
+    queues/index.ts
+    errors/index.ts
+    permissions/index.ts
+    pagination/index.ts
 
 docs/
   adr/
     0003-two-database-roles.md
+    0004-bullmq-queue-conventions.md
+    0005-web-framework-and-api-access.md
+    0006-shared-contracts-package.md
+    0007-testing-strategy.md
 
 infra/
   .env                        # gitignored local dev credentials
@@ -737,3 +807,60 @@ Pick these up in later phases (do not add placeholders now):
 - The env schema only validates `DATABASE_URL` as a URL, so a wrong role or
   password still boots. Failures will surface when the DB client lands; the
   `infra/.env` values are the source of truth for local credentials.
+
+### 2026-11-21 — Integration testing foundation with Testcontainers
+
+**Created**
+
+- `packages/testing` (`@learnloop/testing`): ESM/NodeNext package with
+  `startPostgres()`, `startRedis()`, `startIntegrationEnvironment()`, test-only
+  credentials and a local migrations-path constant.
+- `packages/db/src/database.int.test.ts`: migrations, extensions, two-role
+  privileges, DML/DDL checks, pgvector and pg_trgm smoke tests.
+- `apps/server/src/queue.int.test.ts`: BullMQ job-id idempotency and retry /
+  backoff against a throwaway Redis (Nest not booted).
+- Per-package `vitest.int.config.ts` and `vitest.global-setup.ts`;
+  `packages/db/vitest.config.ts`.
+- `docs/adr/0007-testing-strategy.md` (and restored the missing `0006`).
+
+**Changed**
+
+- Root `package.json` / `turbo.json`: `test:integration` task, uncached.
+- `packages/db`, `apps/server`: `test:integration` script and `@learnloop/testing`
+  devDep; unit Vitest configs now exclude `*.int.test.ts`.
+- `packages/shared/src/queues/index.ts`: added a test-only queue name so the
+  integration test never hardcodes a queue string.
+- `pnpm-workspace.yaml`: `allowBuilds` for `cpu-features`, `protobufjs`, `ssh2`
+  (transitive from Testcontainers).
+- `AGENTS.md`: test tiers, SQL-sync rule, conventions, file map, this entry.
+
+**Decisions**
+
+- Turbo cycle (`@learnloop/db` <-> `@learnloop/testing`) broken by dropping the
+  `@learnloop/db` dependency from the testing package; the migrations folder is
+  resolved by a local path constant instead.
+- Extension/privilege SQL duplicated from `infra/postgres/init/02-extensions.sh`
+  and `03-privileges.sh`; the dev infra is untouched. Both copies must stay in
+  sync.
+- Global setup (not per-file setup) so containers start once per run; URLs are
+  passed to workers via `process.env`. Ryuk reaper stays enabled.
+- Integration tests require Docker; unit tests are Docker-free.
+
+**Verified**
+
+- `pnpm install && pnpm build` → 5 tasks successful.
+- `pnpm typecheck`, `pnpm lint` → 5 tasks successful each.
+- `pnpm test` (unit only, Docker untouched) → shared 12, web 8, server 16
+  tests pass; db reports "No test files found, exiting with code 0".
+- `pnpm test:integration` → db 6 tests (10.75 s) + server 2 tests (5.29 s),
+  total 13.68 s; `docker ps -a` afterwards shows only the three dev infra
+  containers, no test containers (the Ryuk reaper exits on its own within
+  ~30 s — it must not be disabled).
+- Deliberate break check: changing `NOSUPERUSER` to `SUPERUSER` in
+  `packages/testing/src/postgres.ts` made 2 db integration tests fail
+  (`rolsuper: true`, `CREATE TABLE` resolved instead of rejecting). Reverted
+  and re-ran: 6/6 pass again.
+- Testcontainers package names confirmed from the registry: `testcontainers`,
+  `@testcontainers/postgresql`, `@testcontainers/redis` (all v12.2.2).
+- `pnpm-workspace.yaml` needed `allowBuilds` entries for `cpu-features`,
+  `protobufjs` and `ssh2` (transitive from Testcontainers).

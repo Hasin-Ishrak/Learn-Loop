@@ -5,5 +5,5 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "exclude": ["dist", "node_modules"]
+  "exclude": ["dist", "node_modules", "vitest*.ts"]
 }

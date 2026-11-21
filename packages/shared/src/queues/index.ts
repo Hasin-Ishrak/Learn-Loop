@@ -6,6 +6,8 @@ import { z } from "zod";
  */
 export const QUEUE_NAMES = {
   demo: "demo",
+  /** Used only by @learnloop/server integration tests in a throwaway Redis. */
+  testIntegration: "test-integration",
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

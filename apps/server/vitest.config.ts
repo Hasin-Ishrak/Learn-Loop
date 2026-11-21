@@ -1,5 +1,5 @@
 import swc from "unplugin-swc";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   // Vitest uses esbuild by default, which cannot emit decorator metadata.
@@ -16,6 +16,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // Integration tests start containers and use their own config.
+    exclude: [...configDefaults.exclude, "**/*.int.test.ts"],
     hookTimeout: 30_000,
   },
 });
