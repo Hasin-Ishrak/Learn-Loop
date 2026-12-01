@@ -26,7 +26,12 @@ function dockerError(action: string, error: unknown): Error {
   );
 }
 
-function urlFor(base: string, user: string, password: string, database: string): string {
+function urlFor(
+  base: string,
+  user: string,
+  password: string,
+  database: string,
+): string {
   const url = new URL(base);
   url.username = user;
   url.password = password;
@@ -64,7 +69,12 @@ export async function startPostgres(): Promise<PostgresTestInstance> {
   }
 
   const bootstrapUrl = started.getConnectionUri();
-  const adminUrl = urlFor(bootstrapUrl, C.adminUser, C.adminPassword, C.database);
+  const adminUrl = urlFor(
+    bootstrapUrl,
+    C.adminUser,
+    C.adminPassword,
+    C.database,
+  );
   const ownerUrl = urlFor(bootstrapUrl, C.owner, C.ownerPassword, C.database);
   const appUrl = urlFor(bootstrapUrl, C.app, C.appPassword, C.database);
 

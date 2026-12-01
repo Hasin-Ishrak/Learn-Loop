@@ -32,7 +32,9 @@ function StatusPage() {
   const unreachable = live.isError && live.error instanceof NetworkError;
   const apiStatus: Status = unreachable
     ? "unknown"
-    : toStatus(live.data?.status === "ok" ? "up" : live.data ? "down" : undefined);
+    : toStatus(
+        live.data?.status === "ok" ? "up" : live.data ? "down" : undefined,
+      );
 
   const dbStatus: Status = unreachable
     ? "unknown"
@@ -76,23 +78,42 @@ function StatusPage() {
 
       <div className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
         <Row label="API" status={apiStatus} detail={live.data?.status ?? "—"} />
-        <Row label="Database" status={dbStatus} detail={ready.data?.checks?.database ?? "—"} />
-        <Row label="Redis" status={redisStatus} detail={ready.data?.checks?.redis ?? "—"} />
+        <Row
+          label="Database"
+          status={dbStatus}
+          detail={ready.data?.checks?.database ?? "—"}
+        />
+        <Row
+          label="Redis"
+          status={redisStatus}
+          detail={ready.data?.checks?.redis ?? "—"}
+        />
       </div>
 
       <p className="text-xs text-[var(--color-muted)]">
-        Last updated: <span className="font-mono">{updated}</span> · auto-refreshes every 5s
+        Last updated: <span className="font-mono">{updated}</span> ·
+        auto-refreshes every 5s
       </p>
     </section>
   );
 }
 
-function Row({ label, status, detail }: { label: string; status: Status; detail: string }) {
+function Row({
+  label,
+  status,
+  detail,
+}: {
+  label: string;
+  status: Status;
+  detail: string;
+}) {
   return (
     <div className="flex items-center justify-between gap-4 border-b border-[var(--color-border)] px-5 py-4 last:border-b-0">
       <span className="text-sm font-medium">{label}</span>
       <div className="flex items-center gap-3">
-        <span className="font-mono text-xs text-[var(--color-muted)]">{detail}</span>
+        <span className="font-mono text-xs text-[var(--color-muted)]">
+          {detail}
+        </span>
         <StatusPill status={status} />
       </div>
     </div>

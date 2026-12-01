@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
-    throw new Error(`${name} is missing — run integration tests with pnpm test:integration`);
+    throw new Error(
+      `${name} is missing — run integration tests with pnpm test:integration`,
+    );
   }
   return value;
 }
@@ -56,11 +58,18 @@ describe("Testcontainers Postgres: migrations and two-role model", () => {
       `SELECT extname AS name FROM pg_extension ` +
         `WHERE extname IN ('vector', 'pg_trgm', 'pgcrypto') ORDER BY name`,
     );
-    expect(result.rows.map((r) => r.name)).toEqual(["pg_trgm", "pgcrypto", "vector"]);
+    expect(result.rows.map((r) => r.name)).toEqual([
+      "pg_trgm",
+      "pgcrypto",
+      "vector",
+    ]);
   });
 
   it("app role is not superuser and cannot bypass RLS", async () => {
-    const result = await admin.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+    const result = await admin.query<{
+      rolsuper: boolean;
+      rolbypassrls: boolean;
+    }>(
       `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'learnloop_app'`,
     );
     expect(result.rows[0]).toEqual({ rolsuper: false, rolbypassrls: false });
@@ -77,14 +86,18 @@ describe("Testcontainers Postgres: migrations and two-role model", () => {
     );
     expect(selected.rows[0]?.count).toBeGreaterThanOrEqual(1);
 
-    await expect(app.query(`CREATE TABLE public.nope (id int)`)).rejects.toThrow(
-      /permission denied/i,
+    await expect(
+      app.query(`CREATE TABLE public.nope (id int)`),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(app.query(`DROP TABLE institutions`)).rejects.toThrow(
+      /must be owner/i,
     );
-    await expect(app.query(`DROP TABLE institutions`)).rejects.toThrow(/must be owner/i);
   });
 
   it("runs a vector cosine-distance query as owner", async () => {
-    await owner.query(`CREATE TEMP TABLE vec_smoke (id int, embedding vector(3))`);
+    await owner.query(
+      `CREATE TEMP TABLE vec_smoke (id int, embedding vector(3))`,
+    );
     await owner.query(
       `INSERT INTO vec_smoke (id, embedding) VALUES (1, '[1,2,3]'), (2, '[3,2,1]')`,
     );

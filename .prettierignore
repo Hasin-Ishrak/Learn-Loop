@@ -1,0 +1,14 @@
+# Machine-generated / lock files
+pnpm-lock.yaml
+apps/web/src/routeTree.gen.ts
+packages/db/migrations/meta/
+
+# Build output and local caches
+dist/
+.turbo/
+.output/
+coverage/
+
+# Agent tooling, ignored by git too
+.agents/
+skills-lock.json

@@ -31,8 +31,15 @@ body {
 }
 
 @keyframes pulse-dot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.55; transform: scale(1.35); }
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(1.35);
+  }
 }
 
 .pulse-dot {
@@ -40,6 +47,10 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse-dot { animation: none; }
-  * { transition-duration: 0.01ms !important; }
+  .pulse-dot {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }

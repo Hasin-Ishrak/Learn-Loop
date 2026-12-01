@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 /** Overall health of a service. */
-export const HealthStatusSchema = z.enum(["ok", "degraded", "error", "unavailable"]);
+export const HealthStatusSchema = z.enum([
+  "ok",
+  "degraded",
+  "error",
+  "unavailable",
+]);
 
 /** State of a single dependency. */
 export const HealthCheckStateSchema = z.enum(["up", "down", "not_configured"]);

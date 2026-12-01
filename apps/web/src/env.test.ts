@@ -18,6 +18,8 @@ describe("env", () => {
   it("throws on an invalid VITE_API_URL", async () => {
     vi.stubEnv("VITE_API_URL", "not-a-url");
     vi.resetModules();
-    await expect(import("./env.js")).rejects.toThrow(/Invalid environment variables/);
+    await expect(import("./env.js")).rejects.toThrow(
+      /Invalid environment variables/,
+    );
   });
 });

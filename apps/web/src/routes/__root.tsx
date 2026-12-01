@@ -1,4 +1,8 @@
-import { HeadContent, Scripts, createRootRouteWithContext } from "@tanstack/react-router";
+import {
+  HeadContent,
+  Scripts,
+  createRootRouteWithContext,
+} from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { Outlet } from "@tanstack/react-router";
@@ -17,7 +21,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      {
+        rel: "preconnect",
+        href: "https://fonts.gstatic.com",
+        crossOrigin: "anonymous",
+      },
     ],
   }),
   component: RootComponent,
@@ -42,8 +50,12 @@ function RootComponent() {
                 L
               </span>
               <div>
-                <p className="text-sm font-semibold tracking-tight">LearnLoop</p>
-                <p className="text-xs text-[var(--color-muted)]">System status</p>
+                <p className="text-sm font-semibold tracking-tight">
+                  LearnLoop
+                </p>
+                <p className="text-xs text-[var(--color-muted)]">
+                  System status
+                </p>
               </div>
             </div>
             <a
@@ -70,7 +82,9 @@ function NotFoundComponent() {
   return (
     <section className="py-16 text-center">
       <h1 className="text-3xl font-semibold tracking-tight">404</h1>
-      <p className="mt-2 text-[var(--color-muted)]">This page doesn&apos;t exist.</p>
+      <p className="mt-2 text-[var(--color-muted)]">
+        This page doesn&apos;t exist.
+      </p>
       <a
         href="/"
         className="mt-6 inline-block text-sm font-medium text-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2"
@@ -85,7 +99,9 @@ function ErrorComponent({ error }: ErrorComponentProps) {
   const message = error instanceof Error ? error.message : String(error);
   return (
     <section className="py-16 text-center">
-      <h1 className="text-3xl font-semibold tracking-tight">Something went wrong</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">
+        Something went wrong
+      </h1>
       <p className="mt-2 text-[var(--color-muted)]">{message}</p>
       <a
         href="/"

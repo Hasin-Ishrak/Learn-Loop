@@ -15,7 +15,7 @@ Use two non-superuser application roles:
 - `learnloop_owner` — owns both databases and schema `public`; runs all
   migrations (DDL). Not used by the running server.
 - `learnloop_app` — runtime role: `NOSUPERUSER NOBYPASSRLS NOCREATEDB
-  NOCREATEROLE`, granted `CONNECT`, `USAGE` on `public`, and DML on objects the
+NOCREATEROLE`, granted `CONNECT`, `USAGE` on `public`, and DML on objects the
   owner creates (via `ALTER DEFAULT PRIVILEGES`).
 
 Connection strings:

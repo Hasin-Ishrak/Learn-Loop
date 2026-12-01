@@ -18,7 +18,9 @@ beforeAll(() => {
   // BullMQ blocking commands require no per-request retry limit on workers.
   workerConnection = new Redis(redisUrl, { maxRetriesPerRequest: null });
 
-  queue = new Queue(QUEUE_NAMES.testIntegration, { connection: queueConnection });
+  queue = new Queue(QUEUE_NAMES.testIntegration, {
+    connection: queueConnection,
+  });
   worker = new Worker(
     QUEUE_NAMES.testIntegration,
     async (job) => {
@@ -47,7 +49,11 @@ describe("BullMQ against a throwaway Redis", () => {
       { timeout: 8_000, interval: 50 },
     );
 
-    const duplicate = await queue.add("ping", { message: "second" }, { jobId: "int-fixed-id" });
+    const duplicate = await queue.add(
+      "ping",
+      { message: "second" },
+      { jobId: "int-fixed-id" },
+    );
     expect(duplicate.id).toBe("int-fixed-id");
 
     const jobs = await queue.getJobs(["completed"]);
@@ -61,7 +67,11 @@ describe("BullMQ against a throwaway Redis", () => {
     await queue.add(
       "fail",
       {},
-      { jobId: "int-fail-id", attempts: 3, backoff: { type: "fixed", delay: 20 } },
+      {
+        jobId: "int-fail-id",
+        attempts: 3,
+        backoff: { type: "fixed", delay: 20 },
+      },
     );
 
     await vi.waitFor(

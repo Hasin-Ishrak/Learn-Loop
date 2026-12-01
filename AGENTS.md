@@ -16,14 +16,14 @@
 LearnLoop is a pnpm + Turborepo monorepo. This document currently describes the
 **backend scaffold** only; most product features are not implemented yet.
 
-| Workspace | Purpose | Status |
-|---|---|---|
-| `apps/server` | NestJS modular monolith with API, worker, scheduler entry points | Implemented (scaffold) |
-| `apps/web` | Web frontend | Empty shell |
-| `packages/shared` | Zod schemas + shared types (ESM, `tsc` → `dist/`) | Health schemas only |
-| `packages/config` | Shared TypeScript configs | Base + Node/Nest config |
-| `packages/db` | Database package | Empty shell |
-| `infra` | Local Docker Compose: Postgres 16 + pgvector, Redis 7, Mailpit | Implemented |
+| Workspace         | Purpose                                                          | Status                  |
+| ----------------- | ---------------------------------------------------------------- | ----------------------- |
+| `apps/server`     | NestJS modular monolith with API, worker, scheduler entry points | Implemented (scaffold)  |
+| `apps/web`        | Web frontend                                                     | Empty shell             |
+| `packages/shared` | Zod schemas + shared types (ESM, `tsc` → `dist/`)                | Health schemas only     |
+| `packages/config` | Shared TypeScript configs                                        | Base + Node/Nest config |
+| `packages/db`     | Database package                                                 | Empty shell             |
+| `infra`           | Local Docker Compose: Postgres 16 + pgvector, Redis 7, Mailpit   | Implemented             |
 
 Node target: **22**. Local Windows machine used for verification ran Node
 **24.11.0**; everything used is available in Node 22 (notably
@@ -58,7 +58,13 @@ Node target: **22**. Local Windows machine used for verification ran Node
   failure; `/health/live` stays independent. Worker and scheduler do not connect.
 - Drizzle migrations run as `learnloop_owner` (`DATABASE_MIGRATION_URL`).
 - ADR 0003 documenting the two-role model.
-- All checks (`build`, `typecheck`, `lint`, `test`) pass.
+- GitHub Actions CI (`.github/workflows/ci.yml`): parallel `verify` and
+  `integration` jobs, least-privilege permissions, pnpm from `packageManager`,
+  Node 22, Turborepo cache; Dependabot for npm + actions, CI badge in README.
+- Prettier is enforced in CI via `format:check`; `.prettierignore` excludes
+  generated files (`routeTree.gen.ts`, Drizzle snapshots) and the lockfile.
+- All checks (`format:check`, `build`, `typecheck`, `lint`, `test`) pass from a
+  clean checkout with no local `.env` files.
 
 ### Not done yet
 
@@ -173,13 +179,13 @@ be committed.
 
 Schema is in `apps/server/src/common/config/env.ts`.
 
-| Variable | Required | Default | Notes |
-|---|---|---|---|
-| `NODE_ENV` | no | `development` | `development` \| `test` \| `production` |
-| `API_PORT` | no | `3000` | coerced to int, 1–65535 |
-| `LOG_LEVEL` | no | `info` | pino levels incl. `silent` |
-| `DATABASE_URL` | **yes** | — | must be a valid URL |
-| `REDIS_URL` | **yes** | — | must be a valid URL |
+| Variable       | Required | Default       | Notes                                   |
+| -------------- | -------- | ------------- | --------------------------------------- |
+| `NODE_ENV`     | no       | `development` | `development` \| `test` \| `production` |
+| `API_PORT`     | no       | `3000`        | coerced to int, 1–65535                 |
+| `LOG_LEVEL`    | no       | `info`        | pino levels incl. `silent`              |
+| `DATABASE_URL` | **yes**  | —             | must be a valid URL                     |
+| `REDIS_URL`    | **yes**  | —             | must be a valid URL                     |
 
 `DATABASE_URL` and `REDIS_URL` are currently **not used for connections**, but
 they are required by the schema. This makes missing configuration fail early.
@@ -207,12 +213,12 @@ intentionally **not** part of the Zod schema yet (that lands with
 The compose stack reads its own file, `infra/.env` (gitignored, copy from
 `infra/.env.example`):
 
-| Variable | Purpose |
-|---|---|
-| `POSTGRES_PASSWORD` | bootstrap superuser `postgres` password (init scripts + tooling only) |
-| `POSTGRES_DB` | maintenance database, default `postgres` |
-| `LEARNLOOP_OWNER_PASSWORD` | password for `learnloop_owner` (migrations / DDL) |
-| `LEARNLOOP_APP_PASSWORD` | password for `learnloop_app` (runtime, least privilege) |
+| Variable                   | Purpose                                                               |
+| -------------------------- | --------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`        | bootstrap superuser `postgres` password (init scripts + tooling only) |
+| `POSTGRES_DB`              | maintenance database, default `postgres`                              |
+| `LEARNLOOP_OWNER_PASSWORD` | password for `learnloop_owner` (migrations / DDL)                     |
+| `LEARNLOOP_APP_PASSWORD`   | password for `learnloop_app` (runtime, least privilege)               |
 
 Passwords in `apps/server/.env.example` must stay in sync with
 `infra/.env.example`; the two files are the source of truth for local
@@ -224,20 +230,22 @@ credentials. `infra/.env` itself is dev-only and never committed.
 
 Root `package.json` (Turborepo):
 
-| Command | Action |
-|---|---|
-| `pnpm dev` | Runs `dev` in workspaces that define it (currently server) |
-| `pnpm build` | Turbo `build`, dependency-aware (`^build`) |
-| `pnpm lint` | Turbo `lint` |
-| `pnpm test` | Turbo `test` — fast unit tests only, no Docker needed |
-| `pnpm test:integration` | Turbo `test:integration` — requires Docker Desktop running |
-| `pnpm infra:up` | Start local infra (Postgres/Redis/Mailpit) and wait for health |
-| `pnpm infra:down` | Stop/remove containers, keep volumes |
-| `pnpm infra:reset` | **Destructive:** `down -v`, deletes DB/Redis data |
-| `pnpm infra:logs` | Follow logs from all infra services |
-| `pnpm infra:ps` | Show infra container status/health |
-| `pnpm db:migrate` | Run Drizzle migrations as `learnloop_owner` |
-| `pnpm db:generate` | Generate a new Drizzle migration from the schema |
+| Command                 | Action                                                         |
+| ----------------------- | -------------------------------------------------------------- |
+| `pnpm dev`              | Runs `dev` in workspaces that define it (currently server)     |
+| `pnpm build`            | Turbo `build`, dependency-aware (`^build`)                     |
+| `pnpm lint`             | Turbo `lint`                                                   |
+| `pnpm test`             | Turbo `test` — fast unit tests only, no Docker needed          |
+| `pnpm test:integration` | Turbo `test:integration` — requires Docker Desktop running     |
+| `pnpm format`           | `prettier --write .`                                           |
+| `pnpm format:check`     | `prettier --check .` (same check CI runs)                      |
+| `pnpm infra:up`         | Start local infra (Postgres/Redis/Mailpit) and wait for health |
+| `pnpm infra:down`       | Stop/remove containers, keep volumes                           |
+| `pnpm infra:reset`      | **Destructive:** `down -v`, deletes DB/Redis data              |
+| `pnpm infra:logs`       | Follow logs from all infra services                            |
+| `pnpm infra:ps`         | Show infra container status/health                             |
+| `pnpm db:migrate`       | Run Drizzle migrations as `learnloop_owner`                    |
+| `pnpm db:generate`      | Generate a new Drizzle migration from the schema               |
 
 All `infra:*` and `db:*` scripts must be run from the repository root.
 `packages/db` also has: `db:generate:custom`, `db:studio`, `db:check`,
@@ -250,15 +258,15 @@ but from a clean checkout run `pnpm --filter @learnloop/shared build` once.
 
 `apps/server/package.json`:
 
-| Command | Action |
-|---|---|
-| `build` | Builds `@learnloop/shared`, then `tsc -p tsconfig.build.json` |
-| `typecheck` | `tsc -p tsconfig.json --noEmit` (includes tests) |
-| `lint` | `eslint src` |
-| `test` | `vitest run` |
-| `dev:api` / `dev:worker` / `dev:scheduler` | `nest start --watch --entryFile main.*` |
-| `dev` | `concurrently` all three dev scripts |
-| `start:api` / `start:worker` / `start:scheduler` | `node --enable-source-maps dist/main.*.js` |
+| Command                                          | Action                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------- |
+| `build`                                          | Builds `@learnloop/shared`, then `tsc -p tsconfig.build.json` |
+| `typecheck`                                      | `tsc -p tsconfig.json --noEmit` (includes tests)              |
+| `lint`                                           | `eslint src`                                                  |
+| `test`                                           | `vitest run`                                                  |
+| `dev:api` / `dev:worker` / `dev:scheduler`       | `nest start --watch --entryFile main.*`                       |
+| `dev`                                            | `concurrently` all three dev scripts                          |
+| `start:api` / `start:worker` / `start:scheduler` | `node --enable-source-maps dist/main.*.js`                    |
 
 `build` builds shared first so the exact command
 `pnpm --filter @learnloop/server build` works from a clean checkout.
@@ -313,11 +321,11 @@ pnpm infra:ps
 Three services, all bound to `127.0.0.1`, on the `learnloop-net` network
 (project name `learnloop`):
 
-| Service | Image | Ports | Persistence |
-|---|---|---|---|
-| `learnloop-postgres` | `pgvector/pgvector:pg16` | 5432 | `learnloop_pgdata` |
-| `learnloop-redis` | `redis:7-alpine` (`--appendonly yes`) | 6379 | `learnloop_redisdata` |
-| `learnloop-mailpit` | `axllent/mailpit` | 1025 (SMTP), 8025 (UI) | none (ephemeral) |
+| Service              | Image                                 | Ports                  | Persistence           |
+| -------------------- | ------------------------------------- | ---------------------- | --------------------- |
+| `learnloop-postgres` | `pgvector/pgvector:pg16`              | 5432                   | `learnloop_pgdata`    |
+| `learnloop-redis`    | `redis:7-alpine` (`--appendonly yes`) | 6379                   | `learnloop_redisdata` |
+| `learnloop-mailpit`  | `axllent/mailpit`                     | 1025 (SMTP), 8025 (UI) | none (ephemeral)      |
 
 Healthchecks: `pg_isready`, `redis-cli ping`, `wget --spider /livez`
 (the Mailpit image is BusyBox-based and does ship `wget`). `pgvector/pgvector:pg16`
@@ -326,10 +334,10 @@ the project targets 16.
 
 Postgres uses a **two-role** model created by the init scripts:
 
-| Role | Used by | Rights |
-|---|---|---|
-| `learnloop_owner` | migrations | owns both databases + schema `public`; full DDL |
-| `learnloop_app` | runtime | `CONNECT`, `USAGE` on `public`, DML on owner-created tables/sequences; no DDL, `NOBYPASSRLS`, not superuser |
+| Role              | Used by    | Rights                                                                                                      |
+| ----------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
+| `learnloop_owner` | migrations | owns both databases + schema `public`; full DDL                                                             |
+| `learnloop_app`   | runtime    | `CONNECT`, `USAGE` on `public`, DML on owner-created tables/sequences; no DDL, `NOBYPASSRLS`, not superuser |
 
 Init scripts in `infra/postgres/init/` (`01-roles.sh`, `02-extensions.sh`,
 `03-privileges.sh`) run **only when the data volume is empty**. Editing them
@@ -349,10 +357,10 @@ Details and troubleshooting: `infra/README.md`.
 
 Two tiers:
 
-| Tier | Files | Command | Docker? |
-|---|---|---|---|
-| Unit | `*.test.ts` (never `*.int.test.ts`) | `pnpm test` | No |
-| Integration | `*.int.test.ts` only | `pnpm test:integration` | Yes |
+| Tier        | Files                               | Command                 | Docker? |
+| ----------- | ----------------------------------- | ----------------------- | ------- |
+| Unit        | `*.test.ts` (never `*.int.test.ts`) | `pnpm test`             | No      |
+| Integration | `*.int.test.ts` only                | `pnpm test:integration` | Yes     |
 
 - **Unit tests** are fast and use fakes; `pnpm test` must pass with Docker
   stopped. Each package's `vitest.config.ts` excludes `**/*.int.test.ts`.
@@ -398,6 +406,10 @@ docker ps                # verify no test containers remain
 >
 > **Dependency direction is one-way:** `@learnloop/db` dev-depends on
 > `@learnloop/testing`; the reverse is forbidden (Turbo cycle).
+
+CI (`.github/workflows/ci.yml`) runs `format:check`, `lint`, `typecheck`,
+`test`, `build`, and `test:integration` in two parallel jobs. Run them locally
+before pushing.
 
 ---
 
@@ -562,6 +574,7 @@ docs/
     0005-web-framework-and-api-access.md
     0006-shared-contracts-package.md
     0007-testing-strategy.md
+    0008-ci-pipeline.md
 
 infra/
   .env                        # gitignored local dev credentials
@@ -573,9 +586,14 @@ infra/
     02-extensions.sh          # vector, pg_trgm, pgcrypto in both databases
     03-privileges.sh          # schema ownership, CONNECT/USAGE, default privileges
 
+.github/
+  workflows/ci.yml            # verify + integration jobs (parallel)
+  dependabot.yml              # weekly npm (grouped) + github-actions updates
 .dockerignore
 .gitattributes                # text=auto eol=lf, plus *.sh text eol=lf
+.prettierignore               # generated files, lockfile, build output
 AGENTS.md                     # this file
+README.md                     # CI badge + local checks
 ```
 
 ---
@@ -780,7 +798,7 @@ Pick these up in later phases (do not add placeholders now):
 - App role: INSERT/SELECT on `institutions` work; DROP fails with
   "must be owner of table institutions".
 - `/health/ready`: 200 (database up) → 503 within ~90ms on `docker stop
-  learnloop-postgres` → `/health/live` stays 200 → 200 again after restart
+learnloop-postgres` → `/health/live` stays 200 → 200 again after restart
   without restarting the API.
 - `pnpm test`: 2 files / 6 tests pass.
 
@@ -902,3 +920,63 @@ Pick these up in later phases (do not add placeholders now):
   containers (Ryuk exits on its own).
 - Deliberate break check repeated: `NOSUPERUSER` → `SUPERUSER` made 2 db tests
   fail (`rolsuper: true`, `CREATE TABLE` resolved); reverted, rebuilt, 6/6 pass.
+
+### 2026-12-01 — CI pipeline (GitHub Actions) + repo-wide Prettier formatting
+
+**Created**
+
+- `.github/workflows/ci.yml` — `verify` (15 min) and `integration` (20 min)
+  jobs running in parallel (`verify` has no `needs:`), read-only token
+  permissions, concurrency cancel-in-progress, Node 22, pnpm resolved from the
+  root `packageManager` field, `.turbo` cache keyed by lockfile hash + SHA,
+  actions pinned to current majors (`checkout@v7`, `setup-node@v7`,
+  `pnpm/action-setup@v6`, `cache@v6`).
+- `.github/dependabot.yml` — weekly npm (root, one grouped PR for minor+patch)
+  and github-actions updates, `open-pull-requests-limit: 5`.
+- `.prettierignore` — lockfile, `apps/web/src/routeTree.gen.ts`, Drizzle
+  snapshots, build output, agent tooling.
+- `docs/adr/0008-ci-pipeline.md`.
+
+**Changed**
+
+- Root `package.json`: added `format` (`prettier --write .`) and
+  `format:check` (`prettier --check .`); neither existed before.
+- `turbo.json`: `typecheck` now has `dependsOn: ["^build"]`. On a clean
+  checkout (no `dist/`) `tsc` could not resolve `@learnloop/shared` /
+  `@learnloop/testing` types, so `pnpm typecheck` failed unless `pnpm build`
+  ran first. This was a real fresh-clone bug, not just a CI ordering issue.
+- Repo-wide `prettier --write .` (formatting only, no behavior change; 30
+  files reformatted).
+- `README.md`: CI badge for `Hasin-Ishrak/Learn-Loop` and a "Running the checks
+  locally" section.
+- `AGENTS.md`: scripts table, CI notes, file map, this entry.
+
+**Decisions**
+
+- Format the repo once instead of narrowing `format:check`; generated files and
+  the lockfile are excluded so CI never rewrites them.
+- No service containers and Ryuk stays enabled: Testcontainers manages its own
+  lifecycle on GitHub's Docker-enabled Ubuntu runner.
+- Integration pre-pulls `pgvector/pgvector:pg16` and `redis:7-alpine` for
+  predictable timing.
+- No workflow env vars are needed: `apps/web` defaults `VITE_API_URL` and the
+  server only reads env at runtime, not at build time.
+
+**Verified**
+
+- `actionlint` (Docker `rhysd/actionlint:latest`) → exit 0, no findings;
+  `npx --yes yaml-lint` on both YAML files → "YAML Lint successful."
+- Simulated CI clean state: deleted every `dist/` and `.turbo/`, temporarily
+  moved `apps/server/.env` and `packages/db/.env` away (`apps/web/.env` does
+  not exist) → `format:check`, `lint`, `typecheck` (8 tasks), `test` (shared 12,
+  web 8, server 16), `build`, `test:integration` (db 6, server 2) all exit 0;
+  `.env` files restored afterwards.
+- `pnpm install --frozen-lockfile` → exit 0 (lockfile in sync; ssh2's optional
+  native build fails on Windows but is non-fatal).
+- `docker ps -a` after the runs shows only the three dev infra containers.
+
+**Not verified locally**
+
+- The actual GitHub Actions run (needs a push): both jobs, the `.turbo` cache
+  hit on the second run, and Docker/Testcontainers availability on the hosted
+  runner.

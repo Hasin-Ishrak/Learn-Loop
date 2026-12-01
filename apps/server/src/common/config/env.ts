@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 export const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
@@ -18,9 +20,10 @@ export class EnvValidationError extends Error {
 
   constructor(problems: string[]) {
     super(
-      ["Invalid environment variables:", ...problems.map((p) => `  - ${p}`)].join(
-        "\n",
-      ),
+      [
+        "Invalid environment variables:",
+        ...problems.map((p) => `  - ${p}`),
+      ].join("\n"),
     );
     this.name = "EnvValidationError";
     this.problems = problems;
@@ -47,8 +50,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
 function isMissingFileError(error: unknown): boolean {
   return (
-    error instanceof Error &&
-    (error as NodeJS.ErrnoException).code === "ENOENT"
+    error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT"
   );
 }
 
@@ -72,7 +74,9 @@ export function loadEnv(): Env {
   } catch (error) {
     if (error instanceof EnvValidationError) {
       console.error(error.message);
-      console.error("\nSee apps/server/.env.example for the full list of variables.");
+      console.error(
+        "\nSee apps/server/.env.example for the full list of variables.",
+      );
     } else {
       console.error("Failed to load environment configuration:");
       console.error(error);

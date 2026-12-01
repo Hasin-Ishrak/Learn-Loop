@@ -16,7 +16,8 @@ const testEnv = parseEnv({
   // this test fakes the queue, so Bull Board must stay off here.
   NODE_ENV: "production",
   LOG_LEVEL: "silent",
-  DATABASE_URL: "postgresql://learnloop_app:learnloop_app_dev@localhost:5432/learnloop",
+  DATABASE_URL:
+    "postgresql://learnloop_app:learnloop_app_dev@localhost:5432/learnloop",
   REDIS_URL: "redis://localhost:6379",
 });
 
@@ -29,9 +30,14 @@ describe("POST /demo/ping", () => {
       imports: [AppModule.forRoot(testEnv)],
     })
       .overrideProvider(DatabaseService)
-      .useValue({ pool: { query: () => Promise.resolve(), end: () => Promise.resolve() } })
+      .useValue({
+        pool: { query: () => Promise.resolve(), end: () => Promise.resolve() },
+      })
       .overrideProvider(RedisService)
-      .useValue({ ping: () => Promise.resolve("PONG"), quit: () => Promise.resolve() })
+      .useValue({
+        ping: () => Promise.resolve("PONG"),
+        quit: () => Promise.resolve(),
+      })
       .overrideProvider(getQueueToken(QUEUE_NAMES.demo))
       .useValue({ add: addMock })
       .compile();

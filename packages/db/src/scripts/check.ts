@@ -11,8 +11,10 @@ if (!url) {
 
 type Result = { name: string; pass: boolean; detail?: string | undefined };
 const results: Result[] = [];
-const pass = (name: string, detail?: string) => results.push({ name, pass: true, detail });
-const fail = (name: string, detail?: string) => results.push({ name, pass: false, detail });
+const pass = (name: string, detail?: string) =>
+  results.push({ name, pass: true, detail });
+const fail = (name: string, detail?: string) =>
+  results.push({ name, pass: false, detail });
 
 const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000 });
 
@@ -32,12 +34,18 @@ async function main() {
     if (rolsuper === false) pass("current role is not superuser");
     else fail("current role is not superuser", `rolsuper=${rolsuper}`);
     if (rolbypassrls === false) pass("current role does not have BYPASSRLS");
-    else fail("current role does not have BYPASSRLS", `rolbypassrls=${rolbypassrls}`);
+    else
+      fail(
+        "current role does not have BYPASSRLS",
+        `rolbypassrls=${rolbypassrls}`,
+      );
 
     const extRes = await client.query(
       "SELECT extname FROM pg_extension WHERE extname IN ('vector','pg_trgm','pgcrypto')",
     );
-    const installed = new Set(extRes.rows.map((row: { extname: string }) => row.extname));
+    const installed = new Set(
+      extRes.rows.map((row: { extname: string }) => row.extname),
+    );
     for (const ext of ["vector", "pg_trgm", "pgcrypto"]) {
       if (installed.has(ext)) pass(`extension ${ext} exists`);
       else fail(`extension ${ext} exists`, "not installed");
@@ -52,10 +60,15 @@ async function main() {
     } catch (e) {
       await client.query("ROLLBACK").catch(() => {});
       createError = String(e);
-      if (createError.toLowerCase().includes("permission denied")) createDenied = true;
+      if (createError.toLowerCase().includes("permission denied"))
+        createDenied = true;
     }
     if (createDenied) pass("app role cannot CREATE TABLE in public");
-    else fail("app role cannot CREATE TABLE in public", createError || "CREATE succeeded");
+    else
+      fail(
+        "app role cannot CREATE TABLE in public",
+        createError || "CREATE succeeded",
+      );
   } catch (e) {
     fail("connection works", String(e));
   } finally {
@@ -65,7 +78,9 @@ async function main() {
 
   let allPass = true;
   for (const r of results) {
-    console.log(`${r.pass ? "PASS" : "FAIL"}: ${r.name}${r.detail ? " — " + r.detail : ""}`);
+    console.log(
+      `${r.pass ? "PASS" : "FAIL"}: ${r.name}${r.detail ? " — " + r.detail : ""}`,
+    );
     if (!r.pass) allPass = false;
   }
   process.exit(allPass ? 0 : 1);

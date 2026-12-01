@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, NetworkError, apiFetch, getHealthLive, getHealthReady } from "./api.js";
+import {
+  ApiError,
+  NetworkError,
+  apiFetch,
+  getHealthLive,
+  getHealthReady,
+} from "./api.js";
 import { HealthResponseSchema } from "@learnloop/shared";
 
 const originalFetch = globalThis.fetch;
@@ -23,24 +29,38 @@ describe("apiFetch", () => {
   });
 
   it("throws ApiError on 500", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ message: "boom" }), { status: 500 }),
-    ) as unknown as typeof fetch;
-    await expect(apiFetch("/x", HealthResponseSchema)).rejects.toBeInstanceOf(ApiError);
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ message: "boom" }), { status: 500 }),
+      ) as unknown as typeof fetch;
+    await expect(apiFetch("/x", HealthResponseSchema)).rejects.toBeInstanceOf(
+      ApiError,
+    );
   });
 
   it("throws ApiError on invalid shape", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ nope: 1 }), { status: 200 }),
-    ) as unknown as typeof fetch;
-    await expect(apiFetch("/x", HealthResponseSchema)).rejects.toBeInstanceOf(ApiError);
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ nope: 1 }), { status: 200 }),
+      ) as unknown as typeof fetch;
+    await expect(apiFetch("/x", HealthResponseSchema)).rejects.toBeInstanceOf(
+      ApiError,
+    );
   });
 
   it("getHealthReady parses a 503 body", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ status: "unavailable", checks: { database: "down", redis: "up" } }), {
-        status: 503,
-      }),
+      new Response(
+        JSON.stringify({
+          status: "unavailable",
+          checks: { database: "down", redis: "up" },
+        }),
+        {
+          status: 503,
+        },
+      ),
     ) as unknown as typeof fetch;
     const data = await getHealthReady();
     expect(data.status).toBe("unavailable");
@@ -48,7 +68,9 @@ describe("apiFetch", () => {
   });
 
   it("getHealthLive throws NetworkError on network failure", async () => {
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error("ECONNREFUSED")) as unknown as typeof fetch;
+    globalThis.fetch = vi
+      .fn()
+      .mockRejectedValue(new Error("ECONNREFUSED")) as unknown as typeof fetch;
     await expect(getHealthLive()).rejects.toBeInstanceOf(NetworkError);
   });
 });

@@ -33,13 +33,13 @@ pnpm infra:up
 
 All commands are run from the repository root.
 
-| Command | What it does |
-|---|---|
-| `pnpm infra:up` | Create/start the stack and wait until every service is healthy |
-| `pnpm infra:down` | Stop and remove the containers (data volumes are kept) |
-| `pnpm infra:reset` | **Destructive:** stop, remove containers *and* delete both named volumes (all database and Redis data is lost) |
-| `pnpm infra:logs` | Follow logs from all services |
-| `pnpm infra:ps` | Show container status and health |
+| Command            | What it does                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm infra:up`    | Create/start the stack and wait until every service is healthy                                                 |
+| `pnpm infra:down`  | Stop and remove the containers (data volumes are kept)                                                         |
+| `pnpm infra:reset` | **Destructive:** stop, remove containers _and_ delete both named volumes (all database and Redis data is lost) |
+| `pnpm infra:logs`  | Follow logs from all services                                                                                  |
+| `pnpm infra:ps`    | Show container status and health                                                                               |
 
 Example output of `pnpm infra:ps`:
 
@@ -54,12 +54,12 @@ learnloop-mailpit    axllent/mailpit            Up (healthy)
 
 ## 3. Endpoints
 
-| Service | Address | Notes |
-|---|---|---|
-| PostgreSQL | `localhost:5432` | databases `learnloop`, `learnloop_test`, maintenance db `postgres` |
-| Redis | `localhost:6379` | AOF persistence enabled (`--appendonly yes`) |
-| Mailpit SMTP | `localhost:1025` | point the app's mailer here |
-| Mailpit UI | <http://localhost:8025> | inspect/read captured mail |
+| Service      | Address                 | Notes                                                              |
+| ------------ | ----------------------- | ------------------------------------------------------------------ |
+| PostgreSQL   | `localhost:5432`        | databases `learnloop`, `learnloop_test`, maintenance db `postgres` |
+| Redis        | `localhost:6379`        | AOF persistence enabled (`--appendonly yes`)                       |
+| Mailpit SMTP | `localhost:1025`        | point the app's mailer here                                        |
+| Mailpit UI   | <http://localhost:8025> | inspect/read captured mail                                         |
 
 Connection URLs (defaults from `infra/.env.example`):
 
@@ -110,10 +110,10 @@ learnloop_app -d learnloop`) requires the role password from `infra/.env`.
 
 ## 5. Two roles, and why
 
-| Role | Used by | Capabilities |
-|---|---|---|
-| `learnloop_owner` | migrations only | owns both databases and the `public` schema; creates/alters/drops tables |
-| `learnloop_app` | the running server | `CONNECT` + `USAGE` on `public` + `SELECT/INSERT/UPDATE/DELETE` on tables and `USAGE/SELECT` on sequences; **cannot** `CREATE` or `DROP` |
+| Role              | Used by            | Capabilities                                                                                                                             |
+| ----------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `learnloop_owner` | migrations only    | owns both databases and the `public` schema; creates/alters/drops tables                                                                 |
+| `learnloop_app`   | the running server | `CONNECT` + `USAGE` on `public` + `SELECT/INSERT/UPDATE/DELETE` on tables and `USAGE/SELECT` on sequences; **cannot** `CREATE` or `DROP` |
 
 Splitting the roles means the process that serves traffic can never change the
 schema. A bug, an injection or a compromised runtime credential cannot drop
@@ -129,11 +129,11 @@ Notes:
 - On PostgreSQL 15+, `public` no longer grants `CREATE` to everyone. We also
   explicitly `REVOKE CREATE ON SCHEMA public FROM PUBLIC`, and `public` is owned
   by `learnloop_owner` so migrations work.
-- Anything created by a *different* role (e.g. the `postgres` superuser) does
+- Anything created by a _different_ role (e.g. the `postgres` superuser) does
   **not** inherit those default privileges. Migrations must connect as
   `learnloop_owner`.
 - `learnloop_app` is created with `NOSUPERUSER NOBYPASSRLS NOCREATEDB
-  NOCREATEROLE`, so row-level security cannot be bypassed.
+NOCREATEROLE`, so row-level security cannot be bypassed.
 
 ---
 
@@ -144,11 +144,11 @@ entrypoint executes those files **only when the data directory is empty**, i.e.
 on the very first start of the volume. Editing a script afterwards has no
 effect on an existing volume.
 
-| Script | Purpose |
-|---|---|
-| `01-roles.sh` | creates `learnloop_owner`, `learnloop_app` and both databases; passwords come from container env vars |
-| `02-extensions.sh` | `vector`, `pg_trgm`, `pgcrypto` in both databases |
-| `03-privileges.sh` | schema ownership, `CONNECT`/`USAGE` grants, default privileges |
+| Script             | Purpose                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `01-roles.sh`      | creates `learnloop_owner`, `learnloop_app` and both databases; passwords come from container env vars |
+| `02-extensions.sh` | `vector`, `pg_trgm`, `pgcrypto` in both databases                                                     |
+| `03-privileges.sh` | schema ownership, `CONNECT`/`USAGE` grants, default privileges                                        |
 
 To re-run them (for example after editing a script):
 
@@ -166,10 +166,10 @@ CRLF would produce `bad interpreter` errors inside the container.
 
 ## 7. Data
 
-| Volume | Contents |
-|---|---|
-| `learnloop_pgdata` | Postgres data directory |
-| `learnloop_redisdata` | Redis AOF/RDB files |
+| Volume                | Contents                |
+| --------------------- | ----------------------- |
+| `learnloop_pgdata`    | Postgres data directory |
+| `learnloop_redisdata` | Redis AOF/RDB files     |
 
 `pnpm infra:down` keeps both. `pnpm infra:reset` (`down -v`) deletes them.
 

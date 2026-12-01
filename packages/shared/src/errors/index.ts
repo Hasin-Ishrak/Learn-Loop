@@ -31,7 +31,8 @@ export function createProblem(input: CreateProblemInput): ProblemDetails {
   };
   if (input.detail !== undefined) base.detail = input.detail;
   if (input.instance !== undefined) base.instance = input.instance;
-  if (input.correlationId !== undefined) base.correlationId = input.correlationId;
+  if (input.correlationId !== undefined)
+    base.correlationId = input.correlationId;
   if (input.type !== undefined) base.type = input.type;
   if (input.errors !== undefined) base.errors = input.errors;
   return ProblemDetailsSchema.parse(base);

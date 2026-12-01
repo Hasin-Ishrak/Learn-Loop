@@ -13,6 +13,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:integration": "turbo run test:integration",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "infra:up": "docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --wait",
     "infra:down": "docker compose --env-file infra/.env -f infra/docker-compose.yml down",
     "infra:reset": "docker compose --env-file infra/.env -f infra/docker-compose.yml down -v",

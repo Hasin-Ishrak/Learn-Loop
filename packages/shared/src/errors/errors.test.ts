@@ -9,12 +9,20 @@ describe("ProblemDetailsSchema", () => {
   });
 
   it("rejects an invalid status", () => {
-    expect(() => ProblemDetailsSchema.parse({ title: "x", status: 200 })).toThrow();
-    expect(() => ProblemDetailsSchema.parse({ title: "x", status: 600 })).toThrow();
+    expect(() =>
+      ProblemDetailsSchema.parse({ title: "x", status: 200 }),
+    ).toThrow();
+    expect(() =>
+      ProblemDetailsSchema.parse({ title: "x", status: 600 }),
+    ).toThrow();
   });
 
   it("createProblem output validates", () => {
-    const p = createProblem({ status: 404, title: "Not Found", detail: "missing" });
+    const p = createProblem({
+      status: 404,
+      title: "Not Found",
+      detail: "missing",
+    });
     expect(ProblemDetailsSchema.parse(p)).toEqual(p);
     expect(p.correlationId).toBeUndefined();
   });

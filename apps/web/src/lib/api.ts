@@ -57,7 +57,10 @@ export async function apiFetch<T>(
 
   const ok = response.ok || accept.has(response.status);
   if (!ok) {
-    throw new ApiError(response.status, `Request failed with status ${response.status}`);
+    throw new ApiError(
+      response.status,
+      `Request failed with status ${response.status}`,
+    );
   }
 
   const parsed = schema.safeParse(body);
@@ -75,5 +78,7 @@ export function getHealthLive(): Promise<HealthResponse> {
 }
 
 export function getHealthReady(): Promise<HealthResponse> {
-  return apiFetch("/health/ready", HealthResponseSchema, { acceptStatuses: [503] });
+  return apiFetch("/health/ready", HealthResponseSchema, {
+    acceptStatuses: [503],
+  });
 }

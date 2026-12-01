@@ -12,7 +12,9 @@ describe("DemoPingJobSchema", () => {
   });
 
   it("rejects message over 200 chars", () => {
-    expect(() => DemoPingJobSchema.parse({ message: "a".repeat(201) })).toThrow();
+    expect(() =>
+      DemoPingJobSchema.parse({ message: "a".repeat(201) }),
+    ).toThrow();
   });
 });
 
