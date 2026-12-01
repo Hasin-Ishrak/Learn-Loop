@@ -393,7 +393,11 @@ docker ps                # verify no test containers remain
 > script changes, update the helper too (deliberately not shared, because
 > changing the dev init scripts would require `pnpm infra:reset`). The helper
 > also resolves `packages/db/migrations` locally rather than depending on
-> `@learnloop/db`, to avoid a Turbo cycle.
+> `@learnloop/db`, to avoid a Turbo cycle. It throws
+> `migrations folder not found at <path>` if that folder is missing.
+>
+> **Dependency direction is one-way:** `@learnloop/db` dev-depends on
+> `@learnloop/testing`; the reverse is forbidden (Turbo cycle).
 
 ---
 
@@ -864,3 +868,37 @@ Pick these up in later phases (do not add placeholders now):
   `@testcontainers/postgresql`, `@testcontainers/redis` (all v12.2.2).
 - `pnpm-workspace.yaml` needed `allowBuilds` entries for `cpu-features`,
   `protobufjs` and `ssh2` (transitive from Testcontainers).
+
+### 2026-12-01 — Validate the local migrations path
+
+**Changed**
+
+- `packages/testing/src/paths.ts`: kept the `import.meta.url`-relative path
+  (works from `src/`, `dist/`, and any working directory) and added an
+  existence/directory check that throws
+  `migrations folder not found at <path>`. Expanded the comment about the
+  forbidden `@learnloop/testing -> @learnloop/db` dependency (Turbo cycle).
+- `AGENTS.md`: explicit one-way dependency-direction note in the Testing
+  section and this entry.
+
+**Decisions**
+
+- Fail fast at module load so both Vitest (`src/`) and the built package
+  (`dist/`) report a missing migrations folder immediately.
+- No dependency, lockfile, or migrations-folder changes; `@learnloop/db`
+  remains a dev-dependent of `@learnloop/testing` only in the reverse direction.
+
+**Verified**
+
+- `pnpm build`, `pnpm typecheck`, `pnpm lint` → 5 tasks successful each;
+  `pnpm test` → 7 tasks successful (no containers started).
+- Built `dist/index.js` imported from `C:\` (different working directory)
+  resolved `MIGRATIONS_FOLDER` to `D:\Webtech\LearnLoop\packages\db\migrations\`.
+- Guard check: temporarily renaming `packages/db/migrations` produced
+  `migrations folder not found at D:\Webtech\LearnLoop\packages\db\migrations\`;
+  the folder was restored and is unchanged.
+- `pnpm test:integration` → db 6 passed (9.74 s) + server 2 passed (6.61 s),
+  total 11.374 s; after the run `docker ps -a` shows only the three dev infra
+  containers (Ryuk exits on its own).
+- Deliberate break check repeated: `NOSUPERUSER` → `SUPERUSER` made 2 db tests
+  fail (`rolsuper: true`, `CREATE TABLE` resolved); reverted, rebuilt, 6/6 pass.
