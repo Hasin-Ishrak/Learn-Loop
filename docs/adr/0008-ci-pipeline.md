@@ -1,5 +1,8 @@
 # ADR 0008 — CI pipeline
 
+- **Status:** Accepted
+- **Date:** 2026-12-01
+
 ## Context
 
 LearnLoop has two test tiers: fast unit tests that need no services, and

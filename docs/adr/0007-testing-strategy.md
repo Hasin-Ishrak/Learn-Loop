@@ -1,5 +1,8 @@
 # ADR 0007 — Testing strategy
 
+- **Status:** Accepted
+- **Date:** 2026-11-21
+
 ## Context
 
 LearnLoop spans a NestJS API, a BullMQ worker, Drizzle migrations and a web

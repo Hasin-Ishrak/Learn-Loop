@@ -1,5 +1,8 @@
 # ADR 0005 — Web framework and API access
 
+- **Status:** Accepted
+- **Date:** 2026-11-21
+
 ## Context
 
 LearnLoop needs a web frontend that can render on the server for fast first

@@ -1,5 +1,8 @@
 # ADR 0004 — BullMQ queue conventions
 
+- **Status:** Accepted
+- **Date:** 2026-11-21
+
 ## Context
 
 LearnLoop needs asynchronous work (email, ingestion, notifications) that survives

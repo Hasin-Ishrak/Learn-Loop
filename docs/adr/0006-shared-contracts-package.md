@@ -1,5 +1,8 @@
 # ADR 0006 — Shared contracts package
 
+- **Status:** Accepted
+- **Date:** 2026-11-21
+
 ## Context
 
 The API and the web app need to agree on response shapes, queue payloads and

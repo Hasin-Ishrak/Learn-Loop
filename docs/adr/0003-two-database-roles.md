@@ -1,5 +1,8 @@
 # ADR 0003 — Two database roles (app vs. owner)
 
+- **Status:** Accepted
+- **Date:** 2026-11-21
+
 ## Context
 
 LearnLoop needs to enforce row-level security (RLS) in Postgres. RLS policies

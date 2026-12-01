@@ -7,23 +7,25 @@
 > 2. Append a dated entry to **Session log** describing what changed and what was verified.
 > 3. Do not remove history from the session log unless the user asks.
 >
-> Last updated: **2026-11-21**
+> Last updated: **2026-12-02**
 
 ---
 
 ## 1. What this repository is
 
-LearnLoop is a pnpm + Turborepo monorepo. This document currently describes the
-**backend scaffold** only; most product features are not implemented yet.
+LearnLoop is a pnpm + Turborepo monorepo. Phase 0 is complete: the server,
+database, queue, web shell, tests and CI all work end to end. Product features
+(auth, tenancy, courses) are not implemented yet.
 
-| Workspace         | Purpose                                                          | Status                  |
-| ----------------- | ---------------------------------------------------------------- | ----------------------- |
-| `apps/server`     | NestJS modular monolith with API, worker, scheduler entry points | Implemented (scaffold)  |
-| `apps/web`        | Web frontend                                                     | Empty shell             |
-| `packages/shared` | Zod schemas + shared types (ESM, `tsc` → `dist/`)                | Health schemas only     |
-| `packages/config` | Shared TypeScript configs                                        | Base + Node/Nest config |
-| `packages/db`     | Database package                                                 | Empty shell             |
-| `infra`           | Local Docker Compose: Postgres 16 + pgvector, Redis 7, Mailpit   | Implemented             |
+| Workspace          | Purpose                                                          | Status                           |
+| ------------------ | ---------------------------------------------------------------- | -------------------------------- |
+| `apps/server`      | NestJS modular monolith with API, worker, scheduler entry points | Implemented (Phase 0)            |
+| `apps/web`         | TanStack Start web app with a live health/status page            | Implemented (shell)              |
+| `packages/shared`  | Zod schemas + shared types (ESM, `tsc` → `dist/`)                | Health, queues, errors, perms    |
+| `packages/config`  | Shared TypeScript configs                                        | Base + Node/Nest config          |
+| `packages/db`      | Drizzle ORM schema, migrations, client, `db:check`               | Implemented (placeholder schema) |
+| `packages/testing` | Testcontainers helpers (`startPostgres`, `startRedis`)           | Implemented                      |
+| `infra`            | Local Docker Compose: Postgres 16 + pgvector, Redis 7, Mailpit   | Implemented                      |
 
 Node target: **22**. Local Windows machine used for verification ran Node
 **24.11.0**; everything used is available in Node 22 (notably
@@ -38,47 +40,59 @@ Node target: **22**. Local Windows machine used for verification ran Node
 - `@learnloop/server` package: ESM, NodeNext, decorators enabled, `dist/` output.
 - Three entry points:
   - `src/main.api.ts` → HTTP API on `API_PORT` (default 3000)
-  - `src/main.worker.ts` → worker application context
-  - `src/main.scheduler.ts` → scheduler application context
-- Health endpoints: `GET /health/live`, `GET /health/ready`.
-- Zod env schema + fail-fast loader; `.env.example`; Node's built-in `.env` loading.
+  - `src/main.worker.ts` → worker application context (BullMQ processor)
+  - `src/main.scheduler.ts` → scheduler application context (no jobs yet)
+- Health endpoints: `GET /health/live`; `GET /health/ready` runs real Postgres
+  `SELECT 1` and Redis `PING` probes with a 2 s timeout and returns 503 when
+  either is down.
+- Zod env schema + fail-fast loader; `.env.example`; Node's built-in `.env` loading;
+  `WEB_ORIGIN` drives a CORS allowlist (never `*`).
 - Typed global `ConfigService` (`AppConfigModule`), no `@nestjs/config`.
 - pino logging via `nestjs-pino`: pretty in development, JSON in production.
 - Correlation ID: reuse incoming `x-request-id`, else UUID; response header; log field;
   stored in CLS (`nestjs-cls`) under `correlationId`.
 - Redaction of `authorization` and `cookie` headers in logs.
-- Unit tests for env parsing, e2e test for `/health/live` (Vitest + supertest).
+- Unit tests for env parsing, e2e tests for health and the demo queue (Vitest + supertest).
 - Dockerfile for a production image (all three entry points share one image).
 - Local infrastructure stack in `infra/`: Postgres 16 + pgvector, Redis 7
   (AOF), Mailpit, with a two-role Postgres model and init scripts.
 - `@learnloop/db` package: Drizzle ORM + pg, schema (`institutions` placeholder),
   `createDb`, migrations (`0000` + custom `0001_extensions`), `db:check`.
-- NestJS API connected to Postgres as `learnloop_app` via `DatabaseModule`;
-  `/health/ready` runs a real `SELECT 1` with a 2s timeout, returns 503 on
-  failure; `/health/live` stays independent. Worker and scheduler do not connect.
+- NestJS API connected to Postgres as `learnloop_app` via `DatabaseModule`.
 - Drizzle migrations run as `learnloop_owner` (`DATABASE_MIGRATION_URL`).
-- ADR 0003 documenting the two-role model.
+- `RedisModule`/`RedisService` for the API; BullMQ `demo` queue end to end
+  (API producer → worker processor, Zod-validated payloads, idempotent `jobId`).
+- Bull Board mounted at `/admin/queues`, development only.
+- `apps/web`: TanStack Start + React 19 + Tailwind v4; SSR status page that
+  fetches `/health/live` and `/health/ready` through `apiFetch`, validating every
+  response with `HealthResponseSchema`.
+- `@learnloop/shared`: health, queue names/payloads, errors and pagination
+  schemas, permission keys and system roles (not enforced yet).
+- `@learnloop/testing`: Testcontainers helpers with two-tier tests.
+- ADRs 0001-0008 with an index (`docs/adr/README.md`); README quick start,
+  ports, scripts, structure, troubleshooting.
 - GitHub Actions CI (`.github/workflows/ci.yml`): parallel `verify` and
   `integration` jobs, least-privilege permissions, pnpm from `packageManager`,
   Node 22, Turborepo cache; Dependabot for npm + actions, CI badge in README.
 - Prettier is enforced in CI via `format:check`; `.prettierignore` excludes
   generated files (`routeTree.gen.ts`, Drizzle snapshots) and the lockfile.
-- All checks (`format:check`, `build`, `typecheck`, `lint`, `test`) pass from a
-  clean checkout with no local `.env` files.
+- All checks (`format:check`, `build`, `typecheck`, `lint`, `test`,
+  `test:integration`) pass from a clean clone.
 
 ### Not done yet
 
-- No database/ORM code. `packages/db` is still empty.
-- `/health/ready` returns `not_configured` placeholders; no real DB/Redis probes.
-- No worker processors or scheduled jobs.
-- No feature modules beyond health.
-- No web app.
-- `packages/db` is scaffolded with a throwaway `institutions` table only; no
-  real domain schema yet.
-- `/health/ready` checks Postgres only; Redis check is still `not_configured`.
+- No domain schema: `packages/db` only has the throwaway `institutions` table;
+  no RLS policies, no tenant isolation.
+- No authentication, sessions or authorization. `permissions`/roles in
+  `@learnloop/shared` are constants only and nothing enforces them.
+- No feature modules beyond health and the temporary `demo` queue.
+- `/health/ready` covers Postgres and Redis; there are no other dependency
+  probes (e.g. object storage, mail).
 - Worker and scheduler do not connect to the database yet.
+- Scheduler has no jobs; it only keeps the event loop alive.
 - `infra/docker-compose.yml` contains infrastructure only; the app image
   (`apps/server/Dockerfile`) is not part of that compose file.
+- No deployment pipeline (CI only verifies).
 
 ---
 
@@ -86,22 +100,24 @@ Node target: **22**. Local Windows machine used for verification ran Node
 
 ```
 apps/server/src/
-  main.api.ts              creates Nest HTTP app, pino logger, shutdown hooks
-  main.worker.ts           Nest application context, logs "worker started"
-  main.scheduler.ts        Nest application context, logs "scheduler started"
-  app.module.ts            API root: Config, Logger, CLS, Health
-  worker.module.ts         Config + Logger
-  scheduler.module.ts      Config + Logger
+  main.api.ts              HTTP app: env, pino, CORS, shutdown hooks, listen
+  main.worker.ts           application context + BullMQ processors + keep-alive
+  main.scheduler.ts        application context + keep-alive (no jobs yet)
+  app.module.ts            API root: Config, Logger, CLS, DB, Redis, BullMQ, demo, health
+  worker.module.ts         Config, Logger, Redis, BullMQ, processors
+  scheduler.module.ts      Config + Logger only
   common/
     config/env.ts          Zod schema + parseEnv() + loadEnv()
     config/config.module.ts  @Global module exposing typed ConfigService
+    context/context.module.ts  global ClsModule setup
+    cors/cors-options.ts   CORS allowlist from WEB_ORIGIN (never "*")
+    database/              DatabaseModule + DatabaseService (pg Pool)
+    redis/                 RedisModule + RedisService, BullMQ connection options
     logging/logger.module.ts nestjs-pino config
     logging/correlation-id.ts request ID helpers shared by pino + CLS
-    context/context.module.ts  global ClsModule setup
   modules/
-    health/health.module.ts
-    health/health.controller.ts
-    health/health.service.ts
+    health/                live + ready (real Postgres/Redis probes)
+    demo/                  temporary queue producer (API) and processor (worker)
 ```
 
 Boot order:
@@ -119,7 +135,8 @@ constructed, and e2e tests can inject a test env without touching `process.env`.
 ### Entry point behaviour
 
 - **API**: `NestFactory.create`, `bufferLogs: true`, `app.useLogger(app.get(Logger))`,
-  `app.enableShutdownHooks()`, listens on `env.API_PORT`.
+  `app.enableCors(getCorsOptions(env))`, `app.enableShutdownHooks()`, listens on
+  `env.API_PORT`.
 - **Worker / scheduler**: `NestFactory.createApplicationContext`,
   `enableShutdownHooks()`, logs the started message.
   They also run `setInterval(() => {}, 60_000)` to keep the Node event loop alive.
@@ -128,31 +145,36 @@ constructed, and e2e tests can inject a test env without touching `process.env`.
 
 ### Health
 
-- `GET /health/live` → `200 {"status":"ok"}`
+- `GET /health/live` → `200 {"status":"ok"}` (independent of dependencies)
 - `GET /health/ready` →
-  `200 {"status":"ok","checks":{"database":"not_configured","redis":"not_configured"}}`
+  `200 {"status":"ok","checks":{"database":"up","redis":"up"}}`, or `503` with
+  `"database":"down"` / `"redis":"down"` (and `"status":"unavailable"`) when a
+  dependency fails. Each probe has a 2 s timeout.
 - Responses are built and validated through `HealthResponseSchema` from
-  `@learnloop/shared`. Replace the placeholder check methods in `HealthService`
-  with real probes later; keep the response shape stable.
+  `@learnloop/shared`; keep the response shape stable.
+- The web status page polls both endpoints every 5 s through `apiFetch`, which
+  validates the payload with the same schema.
 
 ---
 
 ## 4. Local development quickstart
 
 ```powershell
-Copy-Item infra/.env.example infra/.env               # first time only (dev credentials)
-Copy-Item apps/server/.env.example apps/server/.env   # first time only
 pnpm install
+Copy-Item infra/.env.example infra/.env; Copy-Item apps/server/.env.example apps/server/.env; Copy-Item apps/web/.env.example apps/web/.env; Copy-Item packages/db/.env.example packages/db/.env
 pnpm infra:up        # Postgres + Redis + Mailpit, waits until healthy
-pnpm build
-pnpm dev
+pnpm db:migrate      # Drizzle migrations as learnloop_owner
+pnpm dev             # web + API + worker + scheduler, via Turbo
 ```
 
-`pnpm dev` (root) runs Turbo, which runs `apps/server` `dev` concurrently:
-API + worker + scheduler. Stop with Ctrl+C.
+`pnpm dev` (root) runs Turbo, which starts `@learnloop/web` (Vite, 5173) and the
+`@learnloop/server` `dev` script (`concurrently`: API, worker, scheduler). Turbo
+builds `@learnloop/shared` and `@learnloop/db` first (`dependsOn: ^build`), so no
+manual build step is needed. Stop with Ctrl+C. The first start takes ~20-30 s
+before the API answers on port 3000.
 
-The API does not connect to Postgres/Redis yet, so `pnpm dev` works without
-`pnpm infra:up`; the next phase will make it mandatory.
+The stack is required: `/health/ready` checks Postgres and Redis, and the worker
+needs Redis. Run `pnpm infra:up` first (it needs Docker Desktop).
 
 Single process:
 
@@ -169,9 +191,12 @@ curl.exe -i http://localhost:3000/health/live
 ```
 
 Expected: `200`, body `{"status":"ok"}`, and an `x-request-id` response header.
+`/health/ready` additionally reports `database` and `redis`.
 
-An `.env` exists locally on the current machine but is gitignored and must never
-be committed.
+The four `.env` files exist locally on the current machine but are gitignored and
+must never be committed. `apps/web/.env` is optional because `VITE_API_URL`
+defaults to `http://localhost:3000`; `packages/db/.env` is mandatory for
+`pnpm db:migrate`.
 
 ---
 
@@ -179,17 +204,18 @@ be committed.
 
 Schema is in `apps/server/src/common/config/env.ts`.
 
-| Variable       | Required | Default       | Notes                                   |
-| -------------- | -------- | ------------- | --------------------------------------- |
-| `NODE_ENV`     | no       | `development` | `development` \| `test` \| `production` |
-| `API_PORT`     | no       | `3000`        | coerced to int, 1–65535                 |
-| `LOG_LEVEL`    | no       | `info`        | pino levels incl. `silent`              |
-| `DATABASE_URL` | **yes**  | —             | must be a valid URL                     |
-| `REDIS_URL`    | **yes**  | —             | must be a valid URL                     |
+| Variable       | Required | Default                 | Notes                                   |
+| -------------- | -------- | ----------------------- | --------------------------------------- |
+| `NODE_ENV`     | no       | `development`           | `development` \| `test` \| `production` |
+| `API_PORT`     | no       | `3000`                  | coerced to int, 1–65535                 |
+| `LOG_LEVEL`    | no       | `info`                  | pino levels incl. `silent`              |
+| `DATABASE_URL` | **yes**  | —                       | must be a valid URL (app role)          |
+| `REDIS_URL`    | **yes**  | —                       | must be a valid URL                     |
+| `WEB_ORIGIN`   | no       | `http://localhost:5173` | CORS allowlist origin                   |
 
-`DATABASE_URL` and `REDIS_URL` are currently **not used for connections**, but
-they are required by the schema. This makes missing configuration fail early.
-When real checks are added, they will start using these URLs.
+`DATABASE_URL` is used by the API (`DatabaseService` + `/health/ready`) and
+`REDIS_URL` by the API (readiness, BullMQ producer) and the worker (BullMQ
+consumer). Both are required so a missing value fails before Nest starts.
 
 Invalid/missing config prints a list like:
 
@@ -232,9 +258,10 @@ Root `package.json` (Turborepo):
 
 | Command                 | Action                                                         |
 | ----------------------- | -------------------------------------------------------------- |
-| `pnpm dev`              | Runs `dev` in workspaces that define it (currently server)     |
+| `pnpm dev`              | Runs `dev` in web + server (API, worker, scheduler)            |
 | `pnpm build`            | Turbo `build`, dependency-aware (`^build`)                     |
 | `pnpm lint`             | Turbo `lint`                                                   |
+| `pnpm typecheck`        | Turbo `typecheck` (depends on `^build`)                        |
 | `pnpm test`             | Turbo `test` — fast unit tests only, no Docker needed          |
 | `pnpm test:integration` | Turbo `test:integration` — requires Docker Desktop running     |
 | `pnpm format`           | `prettier --write .`                                           |
@@ -252,9 +279,9 @@ All `infra:*` and `db:*` scripts must be run from the repository root.
 `build`, `typecheck`.
 
 `apps/web` scripts: `dev` (Vite on port 5173), `build`, `start` (preview),
-`typecheck`, `lint`, `test`. Web depends on `@learnloop/shared` being built
-first; `pnpm dev` / `pnpm build` handle this via Turbo `dependsOn: ^build`,
-but from a clean checkout run `pnpm --filter @learnloop/shared build` once.
+`typecheck`, `lint`, `test`. The web app imports `@learnloop/shared`; Turbo
+`dependsOn: ^build` builds it (and `@learnloop/db`) before `dev`, `build`,
+`typecheck` and `test`, so a clean checkout needs no manual build.
 
 `apps/server/package.json`:
 
@@ -490,63 +517,51 @@ before pushing.
 apps/server/
   .env.example
   Dockerfile
-  package.json
-  tsconfig.json
-  tsconfig.build.json
-  vitest.config.ts
-  vitest.int.config.ts
-  vitest.global-setup.ts
+  package.json, tsconfig.json, tsconfig.build.json
+  vitest.config.ts, vitest.int.config.ts, vitest.global-setup.ts
   src/
-    main.api.ts
-    main.worker.ts
-    main.scheduler.ts
-    app.module.ts
-    worker.module.ts
-    scheduler.module.ts
-    app.e2e.test.ts
-    queue.int.test.ts
+    main.api.ts / main.worker.ts / main.scheduler.ts
+    app.module.ts / worker.module.ts / scheduler.module.ts
+    app.e2e.test.ts / demo.e2e.test.ts / schemas.test.ts / queue.int.test.ts
     common/
-      config/env.ts
-      config/env.test.ts
-      config/config.module.ts
+      config/env.ts, env.test.ts, config.module.ts
       context/context.module.ts
-      logging/logger.module.ts
-      logging/correlation-id.ts
-    modules/health/
-      health.module.ts
-      health.controller.ts
-      health.service.ts
+      cors/cors-options.ts
+      database/database.module.ts, database.service.ts
+      redis/redis.module.ts, redis.service.ts
+      logging/logger.module.ts, correlation-id.ts
+    modules/
+      health/health.module.ts, health.controller.ts, health.service.ts
+      demo/demo.module.ts, demo.controller.ts, demo.processor.module.ts, demo.processor.ts
+
+apps/web/
+  .env.example
+  package.json, tsconfig.json, vite.config.ts, vitest.config.ts, eslint.config.js
+  src/
+    router.tsx, routeTree.gen.ts (generated), styles.css, vite-env.d.ts
+    env.ts, env.test.ts
+    lib/api.ts, api.test.ts
+    routes/__root.tsx, index.tsx
 
 packages/config/
   tsconfig.base.json
   tsconfig.node.json
 
 packages/db/
-  package.json
-  tsconfig.json
-  tsconfig.build.json
-  drizzle.config.ts
-  .env.example
-  vitest.config.ts
-  vitest.int.config.ts
-  vitest.global-setup.ts
+  package.json, tsconfig.json, tsconfig.build.json, drizzle.config.ts, .env.example
+  vitest.config.ts, vitest.int.config.ts, vitest.global-setup.ts
   src/
-    schema.ts
-    client.ts
-    index.ts
+    schema.ts            # placeholder `institutions` table only
+    client.ts, index.ts
     database.int.test.ts
     scripts/check.ts
   migrations/
     0000_plain_talkback.sql
     0001_extensions.sql
-    meta/_journal.json
-    meta/0000_snapshot.json
-    meta/0001_snapshot.json
+    meta/_journal.json, meta/0000_snapshot.json, meta/0001_snapshot.json
 
 packages/testing/
-  package.json
-  tsconfig.json
-  tsconfig.build.json
+  package.json, tsconfig.json, tsconfig.build.json
   src/
     index.ts
     credentials.ts            # test-only passwords
@@ -556,19 +571,20 @@ packages/testing/
     environment.ts            # startIntegrationEnvironment() (no Vitest imports)
 
 packages/shared/
-  package.json
-  tsconfig.json
-  tsconfig.build.json
+  package.json, tsconfig.json, tsconfig.build.json
   src/
     index.ts
-    health/index.ts
+    health/index.ts, health.test.ts
     queues/index.ts
-    errors/index.ts
-    permissions/index.ts
-    pagination/index.ts
+    errors/index.ts, errors.test.ts
+    permissions/index.ts, permissions.test.ts
+    pagination/index.ts, pagination.test.ts
 
 docs/
   adr/
+    README.md                 # index, template, supersede rule
+    0001-modular-monolith-three-entrypoints.md
+    0002-monorepo-tooling.md
     0003-two-database-roles.md
     0004-bullmq-queue-conventions.md
     0005-web-framework-and-api-access.md
@@ -586,6 +602,11 @@ infra/
     02-extensions.sh          # vector, pg_trgm, pgcrypto in both databases
     03-privileges.sh          # schema ownership, CONNECT/USAGE, default privileges
 
+tests/
+  e2e/.gitkeep                # reserved; no suites yet
+  load/.gitkeep
+  chaos/.gitkeep
+
 .github/
   workflows/ci.yml            # verify + integration jobs (parallel)
   dependabot.yml              # weekly npm (grouped) + github-actions updates
@@ -593,7 +614,7 @@ infra/
 .gitattributes                # text=auto eol=lf, plus *.sh text eol=lf
 .prettierignore               # generated files, lockfile, build output
 AGENTS.md                     # this file
-README.md                     # CI badge + local checks
+README.md                     # prerequisites, quick start, ports, scripts, structure
 ```
 
 ---
@@ -602,19 +623,24 @@ README.md                     # CI badge + local checks
 
 Pick these up in later phases (do not add placeholders now):
 
-1. Implement `packages/db` (schema, migrations, client) and point
-   `DATABASE_URL` at it. The local database, roles and extensions are ready
-   (`pnpm infra:up`); migrations should connect with `DATABASE_MIGRATION_URL`
-   (owner role) and the app with `DATABASE_URL` (`learnloop_app`).
-2. Replace `/health/ready` placeholders with real Postgres/Redis checks that
-   return `ok` or `error`; keep the schema shape.
-3. Add the first feature module under `apps/server/src/modules/`.
-4. Add worker processors and real scheduled jobs; remove the temporary
-   keep-alive interval once real handles exist.
-5. Add CI that runs `pnpm build`, `pnpm lint`, `pnpm test`, and the Docker build.
+1. **Module 1a — domain schema + RLS.** Replace the placeholder `institutions`
+   table with `users`, `institutions`, `memberships`, `sessions`, `audit_log`;
+   generate a Drizzle migration as `learnloop_owner`; add RLS policies and a
+   tenant setting (`SET LOCAL app.institution_id`). The app role is already
+   `NOBYPASSRLS`, so policies will actually apply.
+2. **Module 1b — auth.** Register/login/logout/me, argon2 password hashing,
+   opaque httpOnly session cookie stored in `sessions`, Zod contracts in
+   `@learnloop/shared`, Redis-backed rate limiting.
+3. **Module 1c — authorization.** `@RequirePermission(...)` guard driven by the
+   `permissions` constants, institution-scoped database access, unit tests for
+   the permission matrix, integration test proving tenant A cannot read tenant B.
+4. **Module 1d — web session.** Login page, session-aware `apiFetch`, protected
+   route, validated `SessionUser` contract.
+5. Add real worker processors and scheduled jobs; delete the `demo` module and
+   remove the temporary keep-alive intervals once real handles exist.
 6. Optionally add `server`/`worker`/`scheduler` services to
    `infra/docker-compose.yml` using the Dockerfile in this repo.
-7. Keep this document updated.
+7. Keep this document and `docs/adr/` updated; new decisions get a new ADR.
 
 ---
 
@@ -980,3 +1006,85 @@ learnloop-postgres` → `/health/live` stays 200 → 200 again after restart
 - The actual GitHub Actions run (needs a push): both jobs, the `.turbo` cache
   hit on the second run, and Docker/Testcontainers availability on the hosted
   runner.
+
+### 2026-12-02 — Phase 0 documentation: README rewrite, ADRs 0001-0002, ADR index
+
+**Created**
+
+- `docs/adr/0001-modular-monolith-three-entrypoints.md` — why one NestJS
+  codebase ships three entry points, and the rules that keep them separated.
+- `docs/adr/0002-monorepo-tooling.md` — pnpm workspaces + Turborepo, `^build`
+  ordering, `tsc`-only server compilation, one-way dependency rules.
+- `docs/adr/README.md` — index table (number, title, status, date), ADR template,
+  and the "never edit an accepted decision; supersede it" rule.
+
+**Changed**
+
+- `README.md` rewritten: one-paragraph description, tech-stack table (current vs
+  planned), prerequisites with check commands, a literal 5-command quick start
+  covering all four `.env` files, ports/URLs table, root scripts table,
+  repository structure, troubleshooting, and links to ADRs/AGENTS/infra docs.
+- ADRs `0003`-`0008`: added the `Status` / `Date` metadata block (0003-0007
+  dated 2026-11-21, 0008 dated 2026-12-01, from their original commits).
+- Removed `docs/adr/.gitkeep` (folder now has real content).
+- `AGENTS.md`: refreshed workspace table, Done / Not done, server tree, entry
+  point behaviour, health contract, quick start, env table, scripts, file map and
+  next steps (Module 1a-1d).
+
+**Decisions**
+
+- ADRs 0001/0002 are retrospective: they document Phase 0 choices and are dated
+  when written (2026-12-02), not backdated.
+- Fresh-clone verification requires the docs to exist in a commit, because
+  `git clone` only sees commits. The docs were committed first, then cloned.
+- Verification stayed non-destructive: no `pnpm infra:reset`. Fresh-database
+  proof for migrations/extensions comes from the Testcontainers suite, which
+  starts an empty Postgres container.
+
+**Verified**
+
+- Fresh clone of `fc0745c` into `%TEMP%\learnloop-fresh`, following only the
+  README quick start:
+  - `pnpm install` exit 0 in 2m46s. `ssh2`'s optional native build failed
+    (`gyp ERR!`), non-fatal; pnpm 12 printed "Agent skills awaiting approval"
+    for the two TanStack packages (informational, no effect).
+  - Four `.env` files copied; `pnpm infra:up` brought Postgres, Redis and
+    Mailpit to healthy; `pnpm db:migrate` reported success.
+  - `pnpm dev` served web on 5173 and API on 3000; worker and scheduler logged
+    their started messages (~20 s to first API response).
+  - `/health/live` → 200 `{"status":"ok"}`; `/health/ready` → 200
+    `{"database":"up","redis":"up"}`; web SSR returned 200 with the app shell.
+  - `POST /demo/ping` with `jobKey=fresh-clone-001` → 202; worker logged
+    "demo job processed" and "demo job completed"; Bull Board's API returned
+    that job with `"status":"completed"`, and the completed count went 3 → 4.
+  - `docker stop learnloop-postgres` → ready 503 (`database: down`) while live
+    stayed 200; restart → ready 200. Same sequence for `learnloop-redis`
+    (`redis: down` → 503 → 200).
+  - Clone deleted and the dev stack restored to three healthy containers.
+- Post-edit checks in the working tree: `format:check`, `lint`, `typecheck`,
+  `test` (shared 12, web 8, server 16), `build` and `test:integration`
+  (db 6, server 2) all exit 0.
+- Boot with `DATABASE_URL`/`REDIS_URL` set to `not-a-url` prints
+  "Invalid environment variables" and exits 1 before Nest starts.
+- Dev database: `vector 0.8.7`, `pg_trgm 1.6`, `pgcrypto 1.3`; `learnloop_app`
+  has `rolsuper=f`, `rolbypassrls=f`; `CREATE TABLE` as the app role fails with
+  "permission denied for schema public".
+- GitHub Actions: run `46697431661` on `9e51463` is green (verify 56 s,
+  integration 72 s, started 1 s apart).
+
+**Notes**
+
+- The temp clone reused the existing `learnloop` Compose project and volumes
+  (the compose file pins `name: learnloop`), so `db:migrate` was a no-op there.
+  A truly empty local volume still requires `pnpm infra:reset` (destructive) or
+  a project/port override, which the current compose file does not support.
+- The docs commit was not pushed at the time of writing, so CI has not run on it.
+- Windows PowerShell wraps native stderr in `NativeCommandError` for pnpm/docker
+  commands; the text is cosmetic and exit codes are unaffected.
+- **Pre-existing bug found while verifying the web page (not fixed — docs-only
+  change):** `apps/web/src/styles.css` exists but is never imported by any
+  module, so Tailwind never compiles it. TanStack Start still injects
+  `/@tanstack-start/styles.css?...`, but the response is 0 bytes and the status
+  page renders unstyled (data is correct: "All systems operational", API `ok`,
+  Database/Redis `up`). A future code change should import the stylesheet from
+  `src/routes/__root.tsx` (or add it to the root route's `head.links`).
