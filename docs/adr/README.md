@@ -19,6 +19,7 @@ An ADR explains **why** the code looks the way it does; it is not a tutorial.
 | 0012   | [RBAC-only model, added keys and role tiers][12]    | Accepted | 2026-12-05 |
 | 0013   | [Email invites and the notify worker][13]           | Accepted | 2026-12-05 |
 | 0014   | [Permission caching and role-definition tier][14]   | Accepted | 2026-12-05 |
+| 0015   | [Phone OTP signup and login][15]                    | Accepted | 2026-12-05 |
 
 [1]: ./0001-modular-monolith-three-entrypoints.md
 [2]: ./0002-monorepo-tooling.md
@@ -34,6 +35,7 @@ An ADR explains **why** the code looks the way it does; it is not a tutorial.
 [12]: ./0012-rbac-model-and-role-tiers.md
 [13]: ./0013-invites-and-notify-worker.md
 [14]: ./0014-permission-caching.md
+[15]: ./0015-phone-otp-login.md
 
 Statuses: `Proposed`, `Accepted`, `Deprecated`, `Superseded by NNNN`.
 

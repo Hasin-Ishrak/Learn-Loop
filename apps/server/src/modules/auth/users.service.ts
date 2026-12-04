@@ -54,6 +54,33 @@ export class UsersService {
     }
   }
 
+  async findByPhone(phone: string): Promise<UserRow | undefined> {
+    const [row] = await this.database.db
+      .select()
+      .from(users)
+      .where(eq(users.phone, phone))
+      .limit(1);
+    return row;
+  }
+
+  /** Phone-only account (OTP signup, FR-1.1): no email, no password. */
+  async createWithPhone(input: {
+    phone: string;
+    fullName: string;
+  }): Promise<UserRow> {
+    try {
+      const [row] = await this.database.db
+        .insert(users)
+        .values(input)
+        .returning();
+      if (!row) throw new Error("insert returned no row");
+      return row;
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new DuplicateUserError();
+      throw error;
+    }
+  }
+
   async isActivePlatformAdmin(id: string): Promise<boolean> {
     const user = await this.findById(id);
     return user?.status === "active" && user.isPlatformAdmin;

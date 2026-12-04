@@ -35,6 +35,7 @@ export type DemoPingRequest = z.infer<typeof DemoPingRequestSchema>;
 /** Job names on the notify queue. */
 export const NOTIFY_JOBS = {
   emailInvite: "email.invite",
+  smsOtp: "sms.otp",
 } as const;
 
 /**
@@ -47,3 +48,10 @@ export const EmailInviteJobSchema = z.object({
   invitedBy: z.string().uuid(),
 });
 export type EmailInviteJob = z.infer<typeof EmailInviteJobSchema>;
+
+/**
+ * Sends a login/signup OTP by SMS (Module 1.5). Ids only: the worker mints
+ * the code and reads the phone from the challenge row.
+ */
+export const SmsOtpJobSchema = z.object({ challengeId: z.string().uuid() });
+export type SmsOtpJob = z.infer<typeof SmsOtpJobSchema>;

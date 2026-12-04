@@ -40,6 +40,10 @@ export const envSchema = z
       .string()
       .min(3)
       .default("LearnLoop <no-reply@learnloop.local>"),
+    // Phone OTP (Module 1.5). HMAC key for stored OTP codes; 32+ characters.
+    OTP_PEPPER: z.string().min(32, "must be at least 32 characters"),
+    // Only "console" exists so far: it prints the SMS in development only.
+    SMS_PROVIDER: z.enum(["console"]).default("console"),
   })
   .transform((env) => ({
     ...env,

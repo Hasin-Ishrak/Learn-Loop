@@ -37,6 +37,7 @@ const env = parseEnv({
   REDIS_URL: requireEnv("TEST_REDIS_URL"),
   WEB_ORIGIN: ORIGIN,
   JWT_SECRET: "int-test-secret-int-test-secret-000002",
+  OTP_PEPPER: "test-otp-pepper-test-otp-pepper-000001",
 });
 
 let app: INestApplication;

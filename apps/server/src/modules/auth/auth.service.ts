@@ -225,7 +225,7 @@ export class AuthService {
   }
 
   /** A new login: new refresh family, no active institution yet. */
-  private async startSession(userId: string): Promise<IssuedSession> {
+  async startSession(userId: string): Promise<IssuedSession> {
     const [accessToken, refreshToken] = await Promise.all([
       this.tokens.signAccess({ userId, institutionId: null }),
       this.refreshTokens.issue(userId, null),

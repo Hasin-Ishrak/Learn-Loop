@@ -15,6 +15,7 @@ const env = parseEnv({
   DATABASE_URL: "postgresql://u:p@localhost:5432/db",
   REDIS_URL: "redis://localhost:6379",
   JWT_SECRET: SECRET,
+  OTP_PEPPER: "test-otp-pepper-test-otp-pepper-000001",
 });
 const tokens = new TokenService(new ConfigService(env));
 const key = new TextEncoder().encode(SECRET);

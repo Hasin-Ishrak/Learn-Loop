@@ -1,5 +1,6 @@
 import {
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -50,4 +51,32 @@ export const refreshTokens = pgTable(
     index("refresh_tokens_family_idx").on(t.familyId),
     index("refresh_tokens_user_idx").on(t.userId),
   ],
+);
+
+/**
+ * Phone OTP challenges (FR-1.1, Module 1.5). Global table (no RLS): login
+ * happens before any tenant exists.
+ *
+ * The API inserts a row without a code; the worker mints the 6-digit code
+ * right before sending the SMS and stores only an HMAC of it (OTP_PEPPER,
+ * bound to the challenge id). A new request for the same phone invalidates
+ * the open challenge; a challenge is single use and allows a fixed number of
+ * attempts.
+ */
+export const otpChallenges = pgTable(
+  "otp_challenges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // E.164, e.g. +8801712345678.
+    phone: text("phone").notNull(),
+    codeHash: text("code_hash"),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("otp_challenges_phone_created_idx").on(t.phone, t.createdAt)],
 );

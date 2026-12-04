@@ -58,3 +58,32 @@ export const CSRF_HEADER = "x-csrf";
 export const CSRF_HEADER_VALUE = "1";
 /** Name of the httpOnly refresh-token cookie. */
 export const REFRESH_COOKIE = "ll_rt";
+
+/** Phone OTP login and signup (FR-1.1, Module 1.5). */
+export const OTP_CODE_LENGTH = 6;
+/** A code is valid for 5 minutes. */
+export const OTP_TTL_SECONDS = 5 * 60;
+/** Wrong guesses allowed per challenge; then it is locked. */
+export const OTP_MAX_ATTEMPTS = 5;
+
+/** Raw phone input; the server normalises it to E.164 (default region BD). */
+export const PhoneInputSchema = z.string().trim().min(3).max(32);
+
+export const OtpRequestSchema = z.object({ phone: PhoneInputSchema }).strict();
+export type OtpRequest = z.infer<typeof OtpRequestSchema>;
+
+/** The same answer whether or not the phone is registered. */
+export const OtpRequestResponseSchema = z.object({
+  expiresIn: z.number().int().positive(),
+});
+export type OtpRequestResponse = z.infer<typeof OtpRequestResponseSchema>;
+
+export const OtpVerifySchema = z
+  .object({
+    phone: PhoneInputSchema,
+    code: z.string().regex(/^\d{6}$/, "must be 6 digits"),
+    // Needed only to create an account for a phone that has none.
+    fullName: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+export type OtpVerify = z.infer<typeof OtpVerifySchema>;

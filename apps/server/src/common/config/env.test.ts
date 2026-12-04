@@ -8,6 +8,7 @@ const validSource = {
   DATABASE_URL: "postgresql://learnloop:learnloop@localhost:5432/learnloop",
   REDIS_URL: "redis://localhost:6379",
   JWT_SECRET: "x".repeat(32),
+  OTP_PEPPER: "p".repeat(32),
 };
 
 describe("auth settings", () => {
@@ -20,6 +21,18 @@ describe("auth settings", () => {
   it("requires JWT_SECRET", () => {
     const { JWT_SECRET: _secret, ...withoutSecret } = validSource;
     expect(() => parseEnv(withoutSecret)).toThrow(/JWT_SECRET/);
+  });
+
+  it("requires an OTP_PEPPER of 32+ characters; SMS_PROVIDER defaults to console", () => {
+    const { OTP_PEPPER: _pepper, ...withoutPepper } = validSource;
+    expect(() => parseEnv(withoutPepper)).toThrow(/OTP_PEPPER/);
+    expect(() =>
+      parseEnv({ ...validSource, OTP_PEPPER: "p".repeat(31) }),
+    ).toThrow(/OTP_PEPPER: must be at least 32 characters/);
+    expect(parseEnv(validSource).SMS_PROVIDER).toBe("console");
+    expect(() => parseEnv({ ...validSource, SMS_PROVIDER: "twilio" })).toThrow(
+      /SMS_PROVIDER/,
+    );
   });
 
   it("defaults token TTLs and COOKIE_SECURE by environment", () => {

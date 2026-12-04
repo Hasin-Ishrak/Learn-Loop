@@ -11,11 +11,14 @@ import {
 } from "@nestjs/common";
 import {
   LoginRequestSchema,
+  OtpRequestSchema,
+  OtpVerifySchema,
   REFRESH_COOKIE,
   SignupRequestSchema,
   SwitchInstitutionRequestSchema,
   type AuthTokenResponse,
   type MeResponse,
+  type OtpRequestResponse,
 } from "@learnloop/shared";
 import type { CookieOptions, Request, Response } from "express";
 import { ClsService } from "nestjs-cls";
@@ -30,6 +33,7 @@ import {
   type IssuedSession,
 } from "./auth.service.js";
 import { CsrfGuard } from "./csrf.guard.js";
+import { OtpService } from "./otp.service.js";
 
 /** The refresh cookie is only ever sent to /auth (refresh, logout). */
 const COOKIE_PATH = "/auth";
@@ -38,6 +42,7 @@ const COOKIE_PATH = "/auth";
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly otp: OtpService,
     private readonly config: ConfigService,
     private readonly cls: ClsService,
   ) {}
@@ -64,6 +69,33 @@ export class AuthController {
   ): Promise<AuthTokenResponse> {
     const input = parseOrThrow(LoginRequestSchema, body);
     return this.withCookie(res, await this.auth.login(input, clientIp(req)));
+  }
+
+  /**
+   * FR-1.1: sends a 6-digit code by SMS. Always 202 with the same body,
+   * whether or not the phone has an account (no enumeration).
+   */
+  @Public()
+  @Post("otp/request")
+  @HttpCode(HttpStatus.ACCEPTED)
+  requestOtp(
+    @Body() body: unknown,
+    @Req() req: Request,
+  ): Promise<OtpRequestResponse> {
+    const input = parseOrThrow(OtpRequestSchema, body);
+    return this.otp.request(input, clientIp(req));
+  }
+
+  /** Logs in with the code; with `fullName`, creates a phone-only account. */
+  @Public()
+  @Post("otp/verify")
+  @HttpCode(HttpStatus.OK)
+  async verifyOtp(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthTokenResponse> {
+    const input = parseOrThrow(OtpVerifySchema, body);
+    return this.withCookie(res, await this.otp.verify(input));
   }
 
   @Public()
