@@ -41,6 +41,11 @@ export const institutions = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
     timezone: text("timezone").notNull().default("Asia/Dhaka"),
+    // FR-1.3: when true, Owner, Admin and Accountant need TOTP 2FA to work in
+    // this institution (ADR 0016).
+    mfaRequiredForPrivileged: boolean("mfa_required_for_privileged")
+      .notNull()
+      .default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

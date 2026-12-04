@@ -9,6 +9,7 @@ const validSource = {
   REDIS_URL: "redis://localhost:6379",
   JWT_SECRET: "x".repeat(32),
   OTP_PEPPER: "p".repeat(32),
+  ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
 };
 
 describe("auth settings", () => {
@@ -32,6 +33,36 @@ describe("auth settings", () => {
     expect(parseEnv(validSource).SMS_PROVIDER).toBe("console");
     expect(() => parseEnv({ ...validSource, SMS_PROVIDER: "twilio" })).toThrow(
       /SMS_PROVIDER/,
+    );
+  });
+
+  it("requires ENCRYPTION_KEY as base64 of exactly 32 bytes", () => {
+    const { ENCRYPTION_KEY: _key, ...withoutKey } = validSource;
+    expect(() => parseEnv(withoutKey)).toThrow(/ENCRYPTION_KEY/);
+    for (const bad of [
+      Buffer.alloc(31).toString("base64"),
+      Buffer.alloc(33).toString("base64"),
+      "not base64 at all!",
+    ]) {
+      expect(() => parseEnv({ ...validSource, ENCRYPTION_KEY: bad })).toThrow(
+        /ENCRYPTION_KEY: must be base64 of exactly 32 bytes/,
+      );
+    }
+  });
+
+  it("Google login needs all three settings or none", () => {
+    expect(parseEnv(validSource).GOOGLE_CLIENT_ID).toBeUndefined();
+    const google = {
+      GOOGLE_CLIENT_ID: "id.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "secret",
+      GOOGLE_REDIRECT_URI: "http://localhost:3000/auth/google/callback",
+    };
+    expect(parseEnv({ ...validSource, ...google }).GOOGLE_CLIENT_ID).toBe(
+      google.GOOGLE_CLIENT_ID,
+    );
+    const { GOOGLE_CLIENT_SECRET: _s, ...partial } = google;
+    expect(() => parseEnv({ ...validSource, ...partial })).toThrow(
+      /GOOGLE_CLIENT_ID: set all of/,
     );
   });
 

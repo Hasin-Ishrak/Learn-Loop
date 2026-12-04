@@ -19,6 +19,7 @@ const testEnv = parseEnv({
   WEB_ORIGIN: "http://localhost:5173",
   JWT_SECRET: "e2e-test-secret-e2e-test-secret-000001",
   OTP_PEPPER: "test-otp-pepper-test-otp-pepper-000001",
+  ENCRYPTION_KEY: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
 });
 
 describe("health endpoints", () => {

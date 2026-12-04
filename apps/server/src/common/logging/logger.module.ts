@@ -46,6 +46,7 @@ export class AppLoggerModule {
                 "req.body.fullName",
                 "req.body.code",
                 "req.body.token",
+                "req.body.ticket",
               ],
               censor: "[REDACTED]",
             },

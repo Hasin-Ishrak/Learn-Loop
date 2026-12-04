@@ -11,38 +11,50 @@ import {
 } from "@nestjs/common";
 import {
   LoginRequestSchema,
+  MfaChallengeRequestSchema,
   OtpRequestSchema,
   OtpVerifySchema,
   REFRESH_COOKIE,
   SignupRequestSchema,
   SwitchInstitutionRequestSchema,
+  TwoFactorDisableRequestSchema,
+  TwoFactorVerifyRequestSchema,
   type AuthTokenResponse,
+  type LoginResponse,
   type MeResponse,
   type OtpRequestResponse,
+  type TwoFactorEnrollResponse,
+  type TwoFactorVerifyResponse,
 } from "@learnloop/shared";
-import type { CookieOptions, Request, Response } from "express";
+import type { Request, Response } from "express";
 import { ClsService } from "nestjs-cls";
 
 import { ConfigService } from "../../common/config/config.module.js";
 import { parseOrThrow } from "../../common/errors/problem.js";
-import { getTenantContext } from "../../common/tenancy/tenant-context.js";
+import { requireTenantContext } from "../../common/tenancy/require-context.js";
 import { Authenticated, Public } from "./access-policy.js";
 import {
   AuthService,
   RefreshRejectedException,
   type IssuedSession,
+  type LoginOutcome,
 } from "./auth.service.js";
 import { CsrfGuard } from "./csrf.guard.js";
 import { OtpService } from "./otp.service.js";
-
-/** The refresh cookie is only ever sent to /auth (refresh, logout). */
-const COOKIE_PATH = "/auth";
+import {
+  clearRefreshCookie,
+  clientIp,
+  readCookie,
+  setRefreshCookie,
+} from "./refresh-cookie.js";
+import { TwoFactorService } from "./two-factor.service.js";
 
 @Controller("auth")
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly otp: OtpService,
+    private readonly twoFactor: TwoFactorService,
     private readonly config: ConfigService,
     private readonly cls: ClsService,
   ) {}
@@ -59,6 +71,7 @@ export class AuthController {
     return this.withCookie(res, await this.auth.signup(input, clientIp(req)));
   }
 
+  /** Tokens, or `{ mfaRequired, mfaTicket }` when the account has 2FA. */
   @Public()
   @Post("login")
   @HttpCode(HttpStatus.OK)
@@ -66,9 +79,9 @@ export class AuthController {
     @Body() body: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthTokenResponse> {
+  ): Promise<LoginResponse> {
     const input = parseOrThrow(LoginRequestSchema, body);
-    return this.withCookie(res, await this.auth.login(input, clientIp(req)));
+    return this.respond(res, await this.auth.login(input, clientIp(req)));
   }
 
   /**
@@ -93,9 +106,53 @@ export class AuthController {
   async verifyOtp(
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthTokenResponse> {
+  ): Promise<LoginResponse> {
     const input = parseOrThrow(OtpVerifySchema, body);
-    return this.withCookie(res, await this.otp.verify(input));
+    return this.respond(res, await this.otp.verify(input));
+  }
+
+  /** FR-1.3: exchanges an MFA ticket plus a TOTP or recovery code for tokens. */
+  @Public()
+  @Post("mfa/challenge")
+  @HttpCode(HttpStatus.OK)
+  async mfaChallenge(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthTokenResponse> {
+    const input = parseOrThrow(MfaChallengeRequestSchema, body);
+    return this.withCookie(res, await this.auth.mfaChallenge(input));
+  }
+
+  /** FR-1.3: starts TOTP enrolment; returns the secret once. */
+  @Authenticated()
+  @Post("2fa/enroll")
+  @HttpCode(HttpStatus.OK)
+  enrollTwoFactor(
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TwoFactorEnrollResponse> {
+    res.setHeader("Cache-Control", "no-store");
+    return this.twoFactor.enroll(this.userId());
+  }
+
+  /** Turns 2FA on with a first code; returns the recovery codes once. */
+  @Authenticated()
+  @Post("2fa/verify")
+  @HttpCode(HttpStatus.OK)
+  confirmTwoFactor(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TwoFactorVerifyResponse> {
+    const { code } = parseOrThrow(TwoFactorVerifyRequestSchema, body);
+    res.setHeader("Cache-Control", "no-store");
+    return this.twoFactor.confirm(this.userId(), code);
+  }
+
+  @Authenticated()
+  @Post("2fa/disable")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async disableTwoFactor(@Body() body: unknown): Promise<void> {
+    const { code } = parseOrThrow(TwoFactorDisableRequestSchema, body);
+    await this.twoFactor.disable(this.userId(), code);
   }
 
   @Public()
@@ -108,14 +165,14 @@ export class AuthController {
   ): Promise<AuthTokenResponse> {
     try {
       const session = await this.auth.refresh(
-        refreshCookie(req),
+        readCookie(req, REFRESH_COOKIE),
         clientIp(req),
       );
       return this.withCookie(res, session);
     } catch (error) {
       const keep =
         error instanceof RefreshRejectedException && error.keepCookie;
-      if (!keep) res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+      if (!keep) clearRefreshCookie(res, this.config);
       throw error;
     }
   }
@@ -128,8 +185,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    await this.auth.logout(refreshCookie(req));
-    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+    await this.auth.logout(readCookie(req, REFRESH_COOKIE));
+    clearRefreshCookie(res, this.config);
   }
 
   /** FR-1.4. Reads the refresh cookie (rotates it), hence the CSRF guard. */
@@ -147,9 +204,9 @@ export class AuthController {
       body,
     );
     const session = await this.auth.switchInstitution(
-      this.context().userId,
+      this.userId(),
       institutionId,
-      refreshCookie(req),
+      readCookie(req, REFRESH_COOKIE),
     );
     return this.withCookie(res, session);
   }
@@ -158,56 +215,32 @@ export class AuthController {
   @Post("logout-all")
   @HttpCode(HttpStatus.NO_CONTENT)
   async logoutAll(@Res({ passthrough: true }) res: Response): Promise<void> {
-    await this.auth.logoutAll(this.context().userId);
-    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+    await this.auth.logoutAll(this.userId());
+    clearRefreshCookie(res, this.config);
   }
 
   @Authenticated()
   @Get("me")
   me(): Promise<MeResponse> {
-    const ctx = this.context();
+    const ctx = requireTenantContext(this.cls);
     return this.auth.me(ctx.userId, ctx.institutionId);
   }
 
-  private context() {
+  private userId(): string {
     // Always present: the AuthGuard sets it before any @Authenticated handler.
-    const ctx = getTenantContext(this.cls);
-    if (!ctx) throw new Error("tenant context missing after AuthGuard");
-    return ctx;
+    return requireTenantContext(this.cls).userId;
+  }
+
+  private respond(res: Response, outcome: LoginOutcome): LoginResponse {
+    if (outcome.kind === "session") {
+      return this.withCookie(res, outcome.session);
+    }
+    res.setHeader("Cache-Control", "no-store");
+    return outcome.body;
   }
 
   private withCookie(res: Response, session: IssuedSession): AuthTokenResponse {
-    res.cookie(REFRESH_COOKIE, session.refreshToken, {
-      ...this.cookieOptions(),
-      maxAge: this.config.get("REFRESH_TOKEN_TTL_SECONDS") * 1000,
-    });
-    // Token responses must never be cached by browsers or proxies.
-    res.setHeader("Cache-Control", "no-store");
+    setRefreshCookie(res, this.config, session.refreshToken);
     return session.body;
   }
-
-  private cookieOptions(): CookieOptions {
-    return {
-      httpOnly: true,
-      secure: this.config.get("COOKIE_SECURE"),
-      sameSite: "strict",
-      path: COOKIE_PATH,
-    };
-  }
-}
-
-function refreshCookie(req: Request): string | undefined {
-  const value = (req.cookies as Record<string, unknown> | undefined)?.[
-    REFRESH_COOKIE
-  ];
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-/**
- * Client IP for rate limiting. Express `trust proxy` is off, so this is the
- * socket address and cannot be spoofed with X-Forwarded-For. Behind a reverse
- * proxy, enable `trust proxy` for that proxy only (deployment concern).
- */
-function clientIp(req: Request): string {
-  return req.ip ?? req.socket.remoteAddress ?? "unknown";
 }

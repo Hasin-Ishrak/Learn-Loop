@@ -30,6 +30,7 @@ const env = parseEnv({
   WEB_ORIGIN: ORIGIN,
   JWT_SECRET: "int-test-secret-int-test-secret-000001",
   OTP_PEPPER: "test-otp-pepper-test-otp-pepper-000001",
+  ENCRYPTION_KEY: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
 });
 
 let app: INestApplication;

@@ -80,3 +80,24 @@ export const otpChallenges = pgTable(
   },
   (t) => [index("otp_challenges_phone_created_idx").on(t.phone, t.createdAt)],
 );
+
+/**
+ * One-time recovery codes for TOTP 2FA (FR-1.3, ADR 0016). Global table (no
+ * RLS): used at login, before any tenant. Only Argon2id hashes are stored;
+ * a code works once.
+ */
+export const totpRecoveryCodes = pgTable(
+  "totp_recovery_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("totp_recovery_codes_user_idx").on(t.userId)],
+);

@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import {
   AccessTokenClaimsSchema,
+  MFA_TICKET_TTL_SECONDS,
   type AccessTokenClaims,
 } from "@learnloop/shared";
 import { SignJWT, jwtVerify } from "jose";
@@ -10,6 +11,19 @@ import { ConfigService } from "../../common/config/config.module.js";
 export const JWT_ALGORITHM = "HS256";
 export const JWT_ISSUER = "learnloop";
 export const JWT_AUDIENCE = "learnloop-api";
+/** Second-factor tickets and Google state use their own audiences, so neither
+ * can ever pass as an access token (and vice versa). */
+export const MFA_AUDIENCE = "learnloop-mfa";
+export const OIDC_STATE_AUDIENCE = "learnloop-oidc";
+/** The Google sign-in round trip must finish within 10 minutes. */
+export const OIDC_STATE_TTL_SECONDS = 10 * 60;
+
+/** state, nonce and PKCE verifier of one Google sign-in (ADR 0016). */
+export interface OidcState {
+  state: string;
+  nonce: string;
+  codeVerifier: string;
+}
 
 export class InvalidAccessTokenError extends Error {
   constructor() {
@@ -55,6 +69,83 @@ export class TokenService {
       return AccessTokenClaimsSchema.parse(payload);
     } catch {
       throw new InvalidAccessTokenError();
+    }
+  }
+
+  /**
+   * FR-1.3: a password/OTP/Google login for an account with 2FA gets this
+   * 5-minute ticket instead of tokens; /auth/mfa/challenge exchanges it.
+   */
+  signMfaTicket(userId: string): Promise<string> {
+    return this.sign(
+      { typ: "mfa" },
+      userId,
+      MFA_AUDIENCE,
+      MFA_TICKET_TTL_SECONDS,
+    );
+  }
+
+  /** The ticket's user id, or null when invalid or expired. */
+  async verifyMfaTicket(token: string): Promise<string | null> {
+    const payload = await this.verify(token, MFA_AUDIENCE);
+    return payload?.typ === "mfa" && typeof payload.sub === "string"
+      ? payload.sub
+      : null;
+  }
+
+  /** Signed (not encrypted) httpOnly cookie for the Google round trip. */
+  signOidcState(input: OidcState): Promise<string> {
+    return this.sign(
+      { typ: "oidc", st: input.state, n: input.nonce, cv: input.codeVerifier },
+      "google",
+      OIDC_STATE_AUDIENCE,
+      OIDC_STATE_TTL_SECONDS,
+    );
+  }
+
+  async verifyOidcState(token: string): Promise<OidcState | null> {
+    const p = await this.verify(token, OIDC_STATE_AUDIENCE);
+    if (
+      p?.typ !== "oidc" ||
+      typeof p.st !== "string" ||
+      typeof p.n !== "string" ||
+      typeof p.cv !== "string"
+    ) {
+      return null;
+    }
+    return { state: p.st, nonce: p.n, codeVerifier: p.cv };
+  }
+
+  private sign(
+    claims: Record<string, unknown>,
+    subject: string,
+    audience: string,
+    ttlSeconds: number,
+  ): Promise<string> {
+    return new SignJWT(claims)
+      .setProtectedHeader({ alg: JWT_ALGORITHM, typ: "JWT" })
+      .setSubject(subject)
+      .setIssuer(JWT_ISSUER)
+      .setAudience(audience)
+      .setIssuedAt()
+      .setExpirationTime(`${ttlSeconds}s`)
+      .sign(this.key);
+  }
+
+  private async verify(
+    token: string,
+    audience: string,
+  ): Promise<Record<string, unknown> | null> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, {
+        algorithms: [JWT_ALGORITHM],
+        issuer: JWT_ISSUER,
+        audience,
+        requiredClaims: ["sub", "exp", "iat"],
+      });
+      return payload;
+    } catch {
+      return null;
     }
   }
 }

@@ -20,7 +20,7 @@ import { DatabaseService } from "../../common/database/database.service.js";
 import { ProblemException } from "../../common/errors/problem.js";
 import { requireE164 } from "../../common/phone/phone.js";
 import { RateLimitService } from "../../common/rate-limit/rate-limit.service.js";
-import { AuthService, type IssuedSession } from "./auth.service.js";
+import { AuthService, type LoginOutcome } from "./auth.service.js";
 import { DuplicateUserError, UsersService } from "./users.service.js";
 
 /** FR-1.12 limits for sending codes. */
@@ -87,7 +87,7 @@ export class OtpService {
     return { expiresIn: OTP_TTL_SECONDS };
   }
 
-  async verify(input: OtpVerify): Promise<IssuedSession> {
+  async verify(input: OtpVerify): Promise<LoginOutcome> {
     const phone = requireE164(input.phone);
     const now = this.clock.now();
 
@@ -172,6 +172,12 @@ export class OtpService {
       },
       created ? "user signed up by phone" : "login by phone",
     );
-    return this.auth.startSession(user.id);
+    if (created) {
+      return {
+        kind: "session",
+        session: await this.auth.startSession(user.id),
+      };
+    }
+    return this.auth.completeLogin(user);
   }
 }

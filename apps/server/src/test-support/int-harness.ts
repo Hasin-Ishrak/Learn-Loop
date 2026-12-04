@@ -27,7 +27,7 @@ function requireEnv(name: string): string {
 
 export const ORIGIN = "http://localhost:5173";
 
-export function integrationEnv(): Env {
+export function integrationEnv(extra: Record<string, string> = {}): Env {
   return parseEnv({
     NODE_ENV: "test",
     LOG_LEVEL: "silent",
@@ -36,6 +36,8 @@ export function integrationEnv(): Env {
     WEB_ORIGIN: ORIGIN,
     JWT_SECRET: "int-test-secret-int-test-secret-000003",
     OTP_PEPPER: "test-otp-pepper-test-otp-pepper-000001",
+    ENCRYPTION_KEY: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+    ...extra,
   });
 }
 
@@ -52,9 +54,11 @@ export async function startHarness(
   options: {
     /** Replace providers, e.g. the Clock: `(b) => b.overrideProvider(...)`. */
     override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
+    /** Extra env vars, e.g. the Google settings. */
+    env?: Record<string, string>;
   } = {},
 ): Promise<Harness> {
-  const env = integrationEnv();
+  const env = integrationEnv(options.env);
   const builder = Test.createTestingModule({
     imports: [AppModule.forRoot(env)],
   });

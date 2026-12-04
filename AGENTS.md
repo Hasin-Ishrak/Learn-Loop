@@ -88,6 +88,11 @@ Node target: **22**. Local Windows machine used for verification ran Node
   `/auth/otp/verify` (login, or phone-only signup with `fullName`), codes
   minted by the worker and stored as an HMAC, 5-minute expiry, 5
   attempts, single use, rate limits, console SMS provider. ADR 0015.
+- **Module 1.6 (2FA + Google):** TOTP 2FA (enrol/verify/disable,
+  AES-GCM secrets, replay protection, recovery codes, MFA ticket for
+  every login path), mandatory 2FA per institution for Owner/Admin/
+  Accountant (`PATCH /institutions/current`), Google login with PKCE,
+  state and nonce (off unless configured). ADR 0016.
 - `apps/web`: TanStack Start + React 19 + Tailwind v4; SSR status page that
   fetches `/health/live` and `/health/ready` through `apiFetch`, validating every
   response with `HealthResponseSchema`.
@@ -95,7 +100,7 @@ Node target: **22**. Local Windows machine used for verification ran Node
   schemas, permission keys, system roles and `ROLE_PERMISSIONS` (RBAC map;
   seeded into the database, not enforced by the API yet).
 - `@learnloop/testing`: Testcontainers helpers with two-tier tests.
-- ADRs 0001-0015 with an index (`docs/adr/README.md`); README quick start,
+- ADRs 0001-0016 with an index (`docs/adr/README.md`); README quick start,
   ports, scripts, structure, troubleshooting.
 - GitHub Actions CI (`.github/workflows/ci.yml`): parallel `verify` and
   `integration` jobs, least-privilege permissions, pnpm from `packageManager`,
@@ -107,9 +112,10 @@ Node target: **22**. Local Windows machine used for verification ran Node
 
 ### Not done yet
 
-- Module 1 is in progress (sub-steps 1.6-1.9 remain): no 2FA, Google
-  login, guardians, onboarding or impersonation. No real SMS provider
-  (`SMS_PROVIDER=console` only). The plan is summarized in
+- Module 1 is in progress (sub-steps 1.7-1.9 remain): no guardians,
+  onboarding or impersonation. No real SMS provider
+  (`SMS_PROVIDER=console` only). Google login is tested only against a
+  local OpenID issuer. The plan is summarized in
   section 11.
 - No academic tables (sessions, courses, sections, enrollments): Phase 2.
 - No feature modules beyond health and the temporary `demo` queue.
@@ -248,6 +254,10 @@ Schema is in `apps/server/src/common/config/env.ts`.
 | `MAIL_FROM`                 | no       | `LearnLoop <no-reply@learnloop.local>` | sender of invite emails                       |
 | `OTP_PEPPER`                | **yes**  | —                                      | HMAC key for OTP codes, 32+ characters        |
 | `SMS_PROVIDER`              | no       | `console`                              | prints SMS in development only                |
+| `ENCRYPTION_KEY`            | **yes**  | —                                      | AES-256-GCM key, base64 of 32 bytes           |
+| `GOOGLE_CLIENT_ID`          | no       | —                                      | Google login; all three or none               |
+| `GOOGLE_CLIENT_SECRET`      | no       | —                                      | Google login; all three or none               |
+| `GOOGLE_REDIRECT_URI`       | no       | —                                      | `.../auth/google/callback`                    |
 
 `DATABASE_URL` is used by the API (`DatabaseService` + `/health/ready`) and
 `REDIS_URL` by the API (readiness, BullMQ producer) and the worker (BullMQ
@@ -588,6 +598,12 @@ before pushing.
 44. **Phone numbers are stored in E.164** (`common/phone/phone.ts`,
     default region BD). Codes and phone numbers never go into logs or
     job payloads; SMS goes through `SmsSender` (ADR 0015).
+45. **Every login path ends in `AuthService.completeLogin(user)`**, which
+    returns an MFA ticket instead of tokens when the account has 2FA.
+    Never call `startSession` directly for an existing account.
+46. **Secrets at rest use `SecretBox`** (AES-256-GCM, `ENCRYPTION_KEY`)
+    with the owning row's id as context. Anything that grants an
+    institution claim checks `MfaPolicyService.blocks` (ADR 0016).
 
 ---
 
@@ -607,6 +623,8 @@ apps/server/
     institutions.int.test.ts       # institutions, switching, branches, invites
     iam.int.test.ts                # route marking, role matrix, cache, members, roles
     otp.int.test.ts                # phone OTP signup/login, limits, logs
+    two-factor.int.test.ts         # TOTP 2FA, MFA tickets, mandatory 2FA
+    google.int.test.ts             # Google login vs a local OpenID issuer
     test-support/int-harness.ts    # boots the API, seeds data (not built)
     common/
       config/env.ts, env.test.ts, config.module.ts
@@ -627,6 +645,9 @@ apps/server/
       clock/clock.ts             # injectable time (tests move it)
       crypto/otp-code.ts(+test)  # OTP codes + HMAC
       phone/phone.ts(+test)      # E.164 normalisation
+      crypto/totp.ts(+test)      # RFC 6238 TOTP
+      crypto/secret-box.ts(+test) # AES-256-GCM for secrets at rest
+      crypto/recovery-code.ts    # 2FA recovery codes
     modules/
       health/health.module.ts, health.controller.ts, health.service.ts
       demo/demo.module.ts, demo.controller.ts, demo.processor.module.ts, demo.processor.ts
@@ -640,7 +661,8 @@ apps/server/
         sms.service.ts(+test)      # worker only
       auth/auth.module.ts, auth.controller.ts, auth.service.ts, auth.guard.ts,
         access-policy.ts, csrf.guard.ts, password.service.ts, token.service.ts,
-        otp.service.ts,
+        otp.service.ts, two-factor.service.ts, mfa-policy.service.ts,
+        google-auth.{controller,service}.ts, refresh-cookie.ts,
         refresh-token.service.ts, users.service.ts, platform-admin.middleware.ts,
         token.service.test.ts, guards.test.ts
 
@@ -677,6 +699,7 @@ packages/db/
     0005_invites.sql             # generated: invites, lookup + scoped self policies
     0006_invites_force_rls.sql   # custom: FORCE RLS on invites
     0007_otp_challenges.sql      # generated: otp_challenges (global)
+    0008_two_factor_google.sql   # generated: 2FA/Google columns, recovery codes
     meta/_journal.json, meta/000N_snapshot.json
 
 packages/testing/
@@ -698,7 +721,7 @@ packages/shared/
     errors/index.ts, errors.test.ts
     permissions/index.ts, permissions.test.ts
     pagination/index.ts, pagination.test.ts
-    auth/index.ts, auth.test.ts, otp.test.ts
+    auth/index.ts, auth.test.ts, otp.test.ts, two-factor.test.ts
     institutions/index.ts, institutions.test.ts
     iam/index.ts, iam.test.ts
 
@@ -720,6 +743,7 @@ docs/
     0013-invites-and-notify-worker.md
     0014-permission-caching.md
     0015-phone-otp-login.md
+    0016-two-factor-and-google-login.md
 
 infra/
   .env                        # gitignored local dev credentials
@@ -765,8 +789,8 @@ each verified and approved before the next. Approved plan summary:
 4. ~~**1.4 RBAC**~~ — done 2026-12-05: permission cache + invalidation,
    members and custom roles endpoints, role tiers on membership changes,
    route-marking test, endpoint x role matrix. ADR 0014.
-5. ~~**1.5** phone OTP login~~ — done 2026-12-05 (ADR 0015). **1.6** TOTP
-   2FA + Google OIDC, **1.7** guardian
+5. ~~**1.5** phone OTP login~~ — done 2026-12-05 (ADR 0015). ~~**1.6** TOTP
+   2FA + Google OIDC~~ — done 2026-12-05 (ADR 0016), **1.7** guardian
    links + minors' consent + pseudonymize, **1.8** CSV/XLSX bulk onboarding,
    **1.9** super-admin impersonation.
 
@@ -1570,4 +1594,86 @@ DELETE /roles`).
 **Not verified**
 
 - A real SMS provider (none exists yet).
+- CI on GitHub for this change (not pushed).
+
+### 2026-12-05 — Module 1.6: TOTP 2FA and Google login
+
+**Created**
+
+- `packages/db`: `users.totp_secret_enc`, `totp_enabled_at`,
+  `totp_last_step`, `google_sub` (unique); global `totp_recovery_codes`;
+  `institutions.mfa_required_for_privileged`.
+  `migrations/0008_two_factor_google.sql` (generated).
+- `POST /auth/2fa/enroll`, `/auth/2fa/verify`, `/auth/2fa/disable`,
+  `POST /auth/mfa/challenge`, `GET /auth/google/start`,
+  `GET /auth/google/callback`, `PATCH /institutions/current`.
+- `modules/auth`: `TwoFactorService`, `MfaPolicyService`,
+  `GoogleAuthService` + `GoogleOidcConfig`, `GoogleAuthController`,
+  `refresh-cookie.ts` (cookie and client-IP helpers, moved out of the
+  controller).
+- `common/crypto`: `totp.ts` (RFC 6238 on node:crypto), `secret-box.ts`
+  (AES-256-GCM), `recovery-code.ts`.
+- Shared: 2FA/MFA schemas and constants, `LoginResponseSchema` (tokens or
+  MFA ticket), `UpdateInstitutionRequestSchema`, `TimezoneSchema`,
+  `MFA_PRIVILEGED_ROLE_KEYS`, `GOOGLE_DONE_PATH`, `MFA_PATH`;
+  `MeResponse.twoFactorEnabled`, `Institution.mfaRequiredForPrivileged`.
+- Tests: `two-factor.int.test.ts` (17), `google.int.test.ts` (8, local
+  OpenID issuer), `totp.test.ts` (4, RFC vectors), `secret-box.test.ts` (2),
+  2 env tests, shared `two-factor.test.ts` (4).
+- ADR 0016.
+
+**Changed**
+
+- Password login and phone OTP login return `LoginResponse`: tokens, or
+  `{ mfaRequired, mfaTicket, expiresIn }` when the account has 2FA
+  (`AuthService.completeLogin`).
+- `switch-institution` answers 403 and `refresh` drops the institution claim
+  when the institution requires 2FA for the user's role and they have none.
+- `TokenService` signs MFA tickets and the Google state cookie (own
+  audiences). Logger redacts `req.body.ticket`.
+- Env: `ENCRYPTION_KEY` (required, base64 of 32 bytes), optional
+  `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` (all or
+  none). `startHarness({ env })` passes extra env vars.
+- `database.int.test.ts` expects 9 migrations. Server dep: `openid-client`
+  ^6.9.1.
+
+**Decisions**
+
+- TOTP replay is blocked with `totp_last_step` in a conditional UPDATE; the
+  enrolment code counts as used.
+- One attempt limit (10 per user per 15 minutes) for challenge, verify and
+  disable.
+- Turning on mandatory 2FA needs 2FA on the caller's own account; disabling
+  2FA is refused while an institution requires it.
+- Mandatory 2FA is matched on the system Owner/Admin/Accountant roles only.
+- Google: the email is used only when `email_verified` is true; unknown
+  verified emails create an account. Callback redirects to the web app
+  (`/auth/google/done`, or `/auth/mfa#ticket=...` with 2FA); errors are
+  RFC 9457 problems.
+
+**Verified**
+
+- `format:check` clean; `turbo run lint typecheck test build` -> 19/19;
+  unit tests: shared 32, web 8, db 4, server 72.
+- `test:integration`: db 33/33, server 100/100 (auth 18, institutions 24,
+  iam 19, otp 12, queue 2, two-factor 17, google 8).
+- Deliberate breaks, each restored:
+  - dropping `totp_last_step < step` from the accept UPDATE failed 2 tests
+    (a replayed code got 200);
+  - skipping the mandatory-2FA check in `switch-institution` failed 1 test;
+  - `expectedState: skipStateCheck` failed the forged-state test (got 302).
+  - Removing `expectedNonce` failed 6 Google tests, but only because
+    openid-client then rejects every ID token with a nonce; the wrong-nonce
+    case is refused by the library either way.
+- Dev database: `pnpm db:migrate` applied 0008. Live run with the built API:
+  signup 201, enrol 200, verify 200 (10 recovery codes), login 200 with
+  `mfaRequired` and no cookie, the enrolment code again 401, a recovery code
+  200 with cookie, `/auth/me` `twoFactorEnabled: true`, `/auth/google/start`
+  404 (not configured). The API log contained no secret, recovery code or
+  ticket.
+
+**Not verified**
+
+- Google login against real Google (needs a Google Cloud client).
+- The web pages `/auth/google/done` and `/auth/mfa` (no web UI yet).
 - CI on GitHub for this change (not pushed).
