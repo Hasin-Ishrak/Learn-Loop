@@ -15,6 +15,41 @@
       "when": 1795242887733,
       "tag": "0001_extensions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796416086423,
+      "tag": "0002_tenancy",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796416102942,
+      "tag": "0003_rls_force_seed",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796417074768,
+      "tag": "0004_refresh_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796419026926,
+      "tag": "0005_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796419029044,
+      "tag": "0006_invites_force_rls",
+      "breakpoints": true
     }
   ]
 }

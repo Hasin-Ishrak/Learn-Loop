@@ -6,7 +6,10 @@ import {
 let environment: IntegrationEnvironment | undefined;
 
 export async function setup(): Promise<void> {
-  environment = await startIntegrationEnvironment({ redis: true });
+  environment = await startIntegrationEnvironment({
+    postgres: true,
+    redis: true,
+  });
   Object.assign(process.env, environment.vars);
 }
 

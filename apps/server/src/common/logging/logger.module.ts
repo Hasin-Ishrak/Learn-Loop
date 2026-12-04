@@ -34,10 +34,18 @@ export class AppLoggerModule {
               correlationId: getCorrelationId(req),
             }),
             redact: {
+              // pino-http does not log bodies today; the body paths guard
+              // against a future serializer change leaking credentials/PII.
               paths: [
                 "req.headers.authorization",
                 "req.headers.cookie",
                 'res.headers["set-cookie"]',
+                "req.body.password",
+                "req.body.email",
+                "req.body.phone",
+                "req.body.fullName",
+                "req.body.code",
+                "req.body.token",
               ],
               censor: "[REDACTED]",
             },

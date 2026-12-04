@@ -2,10 +2,13 @@ import { Body, Controller, HttpCode, HttpStatus, Post } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import type { Queue } from "bullmq";
 import { ClsService } from "nestjs-cls";
-import { BadRequestException } from "@nestjs/common";
 import { QUEUE_NAMES, DemoPingRequestSchema } from "@learnloop/shared";
 import type { DemoPingJob } from "@learnloop/shared";
+import { parseOrThrow } from "../../common/errors/problem.js";
+import { PlatformAdmin } from "../auth/access-policy.js";
 
+/** Temporary demo endpoint; platform admins only since Module 1.2. */
+@PlatformAdmin()
 @Controller("demo")
 export class DemoController {
   constructor(
@@ -16,14 +19,10 @@ export class DemoController {
   @Post("ping")
   @HttpCode(HttpStatus.ACCEPTED)
   async ping(@Body() body: unknown) {
-    const parsed = DemoPingRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      throw new BadRequestException(
-        parsed.error.issues.map((i) => i.message).join("; "),
-      );
-    }
-
-    const { message, shouldFail, jobKey } = parsed.data;
+    const { message, shouldFail, jobKey } = parseOrThrow(
+      DemoPingRequestSchema,
+      body,
+    );
     const correlationId = this.cls.get<string>("correlationId");
 
     const data: DemoPingJob = {

@@ -32,6 +32,7 @@
   },
   "devDependencies": {
     "@learnloop/config": "workspace:*",
+    "@learnloop/shared": "workspace:*",
     "@learnloop/testing": "workspace:*",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",

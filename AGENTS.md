@@ -21,9 +21,9 @@ database, queue, web shell, tests and CI all work end to end. Product features
 | ------------------ | ---------------------------------------------------------------- | -------------------------------- |
 | `apps/server`      | NestJS modular monolith with API, worker, scheduler entry points | Implemented (Phase 0)            |
 | `apps/web`         | TanStack Start web app with a live health/status page            | Implemented (shell)              |
-| `packages/shared`  | Zod schemas + shared types (ESM, `tsc` → `dist/`)                | Health, queues, errors, perms    |
+| `packages/shared`  | Zod schemas + shared types (ESM, `tsc` → `dist/`)                | Health, queues, errors, RBAC map |
 | `packages/config`  | Shared TypeScript configs                                        | Base + Node/Nest config          |
-| `packages/db`      | Drizzle ORM schema, migrations, client, `db:check`               | Implemented (placeholder schema) |
+| `packages/db`      | Drizzle ORM schema, migrations, client, `db:check`               | Tenancy schema + forced RLS      |
 | `packages/testing` | Testcontainers helpers (`startPostgres`, `startRedis`)           | Implemented                      |
 | `infra`            | Local Docker Compose: Postgres 16 + pgvector, Redis 7, Mailpit   | Implemented                      |
 
@@ -51,25 +51,47 @@ Node target: **22**. Local Windows machine used for verification ran Node
 - pino logging via `nestjs-pino`: pretty in development, JSON in production.
 - Correlation ID: reuse incoming `x-request-id`, else UUID; response header; log field;
   stored in CLS (`nestjs-cls`) under `correlationId`.
-- Redaction of `authorization` and `cookie` headers in logs.
+- Redaction of `authorization` and `cookie` headers (and credential/PII body
+  fields) in logs.
 - Unit tests for env parsing, e2e tests for health and the demo queue (Vitest + supertest).
 - Dockerfile for a production image (all three entry points share one image).
 - Local infrastructure stack in `infra/`: Postgres 16 + pgvector, Redis 7
   (AOF), Mailpit, with a two-role Postgres model and init scripts.
-- `@learnloop/db` package: Drizzle ORM + pg, schema (`institutions` placeholder),
-  `createDb`, migrations (`0000` + custom `0001_extensions`), `db:check`.
+- `@learnloop/db` package: Drizzle ORM + pg, `createDb`, migrations, `db:check`.
+- **Module 1.1 (tenancy + RLS):** `users` (global), `institutions`, `branches`,
+  `roles`, `role_permissions`, `memberships` with **forced RLS** (policies
+  declared in the Drizzle schema), seeded permission keys / system roles /
+  role permissions, `withTenant` / `withUser` / `withLookup` in `@learnloop/db`,
+  `TenantContext` (CLS) + `TenantDb` in the server. ADR 0009.
 - NestJS API connected to Postgres as `learnloop_app` via `DatabaseModule`.
 - Drizzle migrations run as `learnloop_owner` (`DATABASE_MIGRATION_URL`).
 - `RedisModule`/`RedisService` for the API; BullMQ `demo` queue end to end
   (API producer → worker processor, Zod-validated payloads, idempotent `jobId`).
-- Bull Board mounted at `/admin/queues`, development only.
+- Bull Board mounted at `/admin/queues`, development only, platform admins only.
+- **Module 1.2 (auth core):** email signup/login (Argon2id), 15-min HS256
+  access JWT, rotating hashed refresh token in the `ll_rt` cookie with family
+  reuse detection, logout / logout-all / me, CSRF guard, Helmet, global RFC 9457
+  filter, deny-by-default `AuthGuard` (`@Public` / `@Authenticated` /
+  `@PlatformAdmin`), Redis rate limits. ADR 0010.
+- **Module 1.3 (institutions, switching, branches, invites):**
+  `POST /institutions` (creator = Owner), `GET /institutions/mine`,
+  `POST /auth/switch-institution`, branches CRUD, email invites (create,
+  list, accept) sent by the worker through the `notify` queue and
+  nodemailer, `@RequirePermission` (DB read per request), `@Idempotent()`
+  keys, role tiers. ADRs 0011, 0012, 0013.
+- **Module 1.4 (RBAC):** permission cache (in-process 30 s + Redis 10 min,
+  versioned per institution, pub/sub invalidation, DB fallback),
+  `GET/PATCH /members`, custom roles `GET/POST/PATCH/DELETE /roles`, role
+  tiers on membership changes, last-Owner guard, route-marking test and
+  endpoint x role matrix. ADR 0014.
 - `apps/web`: TanStack Start + React 19 + Tailwind v4; SSR status page that
   fetches `/health/live` and `/health/ready` through `apiFetch`, validating every
   response with `HealthResponseSchema`.
 - `@learnloop/shared`: health, queue names/payloads, errors and pagination
-  schemas, permission keys and system roles (not enforced yet).
+  schemas, permission keys, system roles and `ROLE_PERMISSIONS` (RBAC map;
+  seeded into the database, not enforced by the API yet).
 - `@learnloop/testing`: Testcontainers helpers with two-tier tests.
-- ADRs 0001-0008 with an index (`docs/adr/README.md`); README quick start,
+- ADRs 0001-0014 with an index (`docs/adr/README.md`); README quick start,
   ports, scripts, structure, troubleshooting.
 - GitHub Actions CI (`.github/workflows/ci.yml`): parallel `verify` and
   `integration` jobs, least-privilege permissions, pnpm from `packageManager`,
@@ -81,14 +103,15 @@ Node target: **22**. Local Windows machine used for verification ran Node
 
 ### Not done yet
 
-- No domain schema: `packages/db` only has the throwaway `institutions` table;
-  no RLS policies, no tenant isolation.
-- No authentication, sessions or authorization. `permissions`/roles in
-  `@learnloop/shared` are constants only and nothing enforces them.
+- Module 1 is in progress (sub-steps 1.5-1.9 remain): no phone/OTP, 2FA,
+  Google login, guardians, onboarding or impersonation. The plan is summarized in
+  section 11.
+- No academic tables (sessions, courses, sections, enrollments): Phase 2.
 - No feature modules beyond health and the temporary `demo` queue.
 - `/health/ready` covers Postgres and Redis; there are no other dependency
   probes (e.g. object storage, mail).
-- Worker and scheduler do not connect to the database yet.
+- The scheduler does not connect to the database yet (the worker does,
+  for invite emails).
 - Scheduler has no jobs; it only keeps the event loop alive.
 - `infra/docker-compose.yml` contains infrastructure only; the app image
   (`apps/server/Dockerfile`) is not part of that compose file.
@@ -204,14 +227,20 @@ defaults to `http://localhost:3000`; `packages/db/.env` is mandatory for
 
 Schema is in `apps/server/src/common/config/env.ts`.
 
-| Variable       | Required | Default                 | Notes                                   |
-| -------------- | -------- | ----------------------- | --------------------------------------- |
-| `NODE_ENV`     | no       | `development`           | `development` \| `test` \| `production` |
-| `API_PORT`     | no       | `3000`                  | coerced to int, 1–65535                 |
-| `LOG_LEVEL`    | no       | `info`                  | pino levels incl. `silent`              |
-| `DATABASE_URL` | **yes**  | —                       | must be a valid URL (app role)          |
-| `REDIS_URL`    | **yes**  | —                       | must be a valid URL                     |
-| `WEB_ORIGIN`   | no       | `http://localhost:5173` | CORS allowlist origin                   |
+| Variable                    | Required | Default                                | Notes                                         |
+| --------------------------- | -------- | -------------------------------------- | --------------------------------------------- |
+| `NODE_ENV`                  | no       | `development`                          | `development` \| `test` \| `production`       |
+| `API_PORT`                  | no       | `3000`                                 | coerced to int, 1–65535                       |
+| `LOG_LEVEL`                 | no       | `info`                                 | pino levels incl. `silent`                    |
+| `DATABASE_URL`              | **yes**  | —                                      | must be a valid URL (app role)                |
+| `REDIS_URL`                 | **yes**  | —                                      | must be a valid URL                           |
+| `WEB_ORIGIN`                | no       | `http://localhost:5173`                | CORS allowlist origin                         |
+| `JWT_SECRET`                | **yes**  | —                                      | HS256 key, 32+ characters                     |
+| `ACCESS_TOKEN_TTL_SECONDS`  | no       | `900`                                  | 60–3600                                       |
+| `REFRESH_TOKEN_TTL_SECONDS` | no       | `2592000`                              | 30 days, sliding per rotation                 |
+| `COOKIE_SECURE`             | no       | `true` in production                   | `true` \| `false`; refresh cookie Secure flag |
+| `SMTP_URL`                  | no       | `smtp://localhost:1025`                | outbound email (Mailpit locally)              |
+| `MAIL_FROM`                 | no       | `LearnLoop <no-reply@learnloop.local>` | sender of invite emails                       |
 
 `DATABASE_URL` is used by the API (`DatabaseService` + `/health/ready`) and
 `REDIS_URL` by the API (readiness, BullMQ producer) and the worker (BullMQ
@@ -489,7 +518,8 @@ before pushing.
     for blocking commands). Producer (API) connections keep the ioredis default.
 23. **Do not reuse the general `RedisService` client for BullMQ workers** —
     BullMQ owns its connections.
-24. **Bull Board is dev-only** (`NODE_ENV !== "production"`); replaced by real
+24. **Bull Board is dev-only** (`NODE_ENV !== "production"`) and gated by
+    `PlatformAdminMiddleware` (Bearer token of a platform admin). Formerly: replaced by real
     auth/ABAC in Module 1.
 25. **Web validates every API response with a shared Zod schema** from
     `@learnloop/shared` (`HealthResponseSchema`). No unvalidated API data in
@@ -508,6 +538,44 @@ before pushing.
 31. `packages/shared` contains only Zod schemas, types and constants — no
     Node-only or browser-only code. Single source of truth: derive types from
     Zod with `z.infer`, derive Zod enums from const arrays.
+32. **Every tenant table** has `institution_id NOT NULL` + FK, an index that
+    starts with `institution_id`, a policy declared in the Drizzle schema
+    (`tenantIsolationPolicy` in `packages/db/src/schema/rls.ts`), and
+    `FORCE ROW LEVEL SECURITY` added in a custom migration. The catalog-scan
+    test in `rls.int.test.ts` fails otherwise. Only `roles` /
+    `role_permissions` may have NULL (seeded system rows).
+33. **Tenant data is reached only through `withTenant` (or `TenantDb` in the
+    server).** Context is set with `set_config(..., true)` per transaction,
+    never at session level. No `SECURITY DEFINER`, never `BYPASSRLS`.
+34. **RBAC only in Module 1.** Permissions = union of keys from the user's
+    active memberships in the active institution. `ROLE_PERMISSIONS` in
+    `@learnloop/shared` mirrors spec 2.3; conditional cells are granted with a
+    `cond:` comment and not evaluated (ABAC / FR-1.8 is out of scope). Changing
+    the mapping needs a NEW seed migration; `rls.int.test.ts` detects drift.
+35. Global tables (`users`, `permissions`, later tokens/OTP) have no RLS.
+    `learnloop_app` has SELECT only on `permissions`.
+36. **Own-membership policies apply only without a tenant.** Inside
+    `withTenant`, a user never sees their memberships, institutions or
+    roles of another institution (ADR 0013). Queries that join
+    `memberships` still filter `institution_id` explicitly.
+37. **Permission routes** use `@RequirePermission(...)` (typed keys); the
+    guard needs an active institution and every key. Who may grant which
+    role: `canGrantRole` in `modules/iam/role-tiers.ts` (ADR 0012).
+38. **Creation POSTs that spec 14.7 names use `@Idempotent()`**; the
+    `Idempotency-Key` header is required (ADR 0011).
+39. **Secrets sent by email/SMS are minted by the worker** right before
+    sending; jobs carry ids only, never tokens or addresses (ADR 0013).
+40. **Anything that changes memberships or role permissions** calls
+    `PermissionService.invalidate(inst)` inside its transaction and
+    `invalidateAfterCommit(inst)` after it (ADR 0014). Never cache
+    permissions anywhere else. Changing them with raw SQL outside the API
+    leaves caches stale for up to 10 minutes.
+41. **New routes need an access policy**; `iam.int.test.ts` walks every
+    handler and checks the endpoint x role matrix against
+    `ROLE_PERMISSIONS`. Writing roles needs `role:manage` + `member:manage`.
+42. Integration tests that are not about signup/invites seed users,
+    institutions and memberships with `src/test-support/int-harness.ts`
+    (excluded from the build).
 
 ---
 
@@ -523,6 +591,10 @@ apps/server/
     main.api.ts / main.worker.ts / main.scheduler.ts
     app.module.ts / worker.module.ts / scheduler.module.ts
     app.e2e.test.ts / demo.e2e.test.ts / schemas.test.ts / queue.int.test.ts
+    auth.int.test.ts               # full auth flow vs real Postgres + Redis
+    institutions.int.test.ts       # institutions, switching, branches, invites
+    iam.int.test.ts                # route marking, role matrix, cache, members, roles
+    test-support/int-harness.ts    # boots the API, seeds data (not built)
     common/
       config/env.ts, env.test.ts, config.module.ts
       context/context.module.ts
@@ -530,9 +602,29 @@ apps/server/
       database/database.module.ts, database.service.ts
       redis/redis.module.ts, redis.service.ts
       logging/logger.module.ts, correlation-id.ts
+      tenancy/tenant-context.ts, tenant-db.service.ts(+test), tenancy.module.ts
+      errors/problem.ts, problem-details.filter.ts(+test)   # RFC 9457
+      http/configure-app.ts      # Helmet, cookie-parser, CORS (main + tests)
+      rate-limit/rate-limit.service.ts, rate-limit.module.ts
+      idempotency/idempotency.interceptor.ts(+test)
+      crypto/secret-token.ts     # random secrets + SHA-256
+      errors/pg-code.ts          # SQLSTATE through Drizzle's cause
+      http/cursor.ts             # keyset cursor helpers
+      tenancy/require-context.ts
     modules/
       health/health.module.ts, health.controller.ts, health.service.ts
       demo/demo.module.ts, demo.controller.ts, demo.processor.module.ts, demo.processor.ts
+      iam/iam.module.ts, permission.service.ts, role-tiers.ts(+test),
+        members.{controller,service}.ts, roles.{controller,service}.ts
+      institutions/institutions.{module,controller,service}.ts,
+        branches.{controller,service}.ts
+      invites/invites.{module,controller,service}.ts, notify-queue.ts
+      notify/notify.processor(.module).ts, invite-delivery.service.ts,
+        mailer.service.ts          # worker only
+      auth/auth.module.ts, auth.controller.ts, auth.service.ts, auth.guard.ts,
+        access-policy.ts, csrf.guard.ts, password.service.ts, token.service.ts,
+        refresh-token.service.ts, users.service.ts, platform-admin.middleware.ts,
+        token.service.test.ts, guards.test.ts
 
 apps/web/
   .env.example
@@ -551,14 +643,22 @@ packages/db/
   package.json, tsconfig.json, tsconfig.build.json, drizzle.config.ts, .env.example
   vitest.config.ts, vitest.int.config.ts, vitest.global-setup.ts
   src/
-    schema.ts            # placeholder `institutions` table only
+    schema/index.ts, users.ts, tenancy.ts, auth.ts, invites.ts
+    schema/rls.ts        # policy helpers (tenantIsolationPolicy, ...)
     client.ts, index.ts
+    tenant.ts, tenant.test.ts   # withTenant / withUser / withLookup
     database.int.test.ts
+    rls.int.test.ts      # isolation, fail-closed, seed drift, catalog scan
     scripts/check.ts
   migrations/
     0000_plain_talkback.sql
     0001_extensions.sql
-    meta/_journal.json, meta/0000_snapshot.json, meta/0001_snapshot.json
+    0002_tenancy.sql             # generated: tables, ENABLE RLS, policies
+    0003_rls_force_seed.sql      # custom: seed, FORCE RLS, REVOKE on permissions
+    0004_refresh_tokens.sql
+    0005_invites.sql             # generated: invites, lookup + scoped self policies
+    0006_invites_force_rls.sql   # custom: FORCE RLS on invites
+    meta/_journal.json, meta/000N_snapshot.json
 
 packages/testing/
   package.json, tsconfig.json, tsconfig.build.json
@@ -579,6 +679,9 @@ packages/shared/
     errors/index.ts, errors.test.ts
     permissions/index.ts, permissions.test.ts
     pagination/index.ts, pagination.test.ts
+    auth/index.ts, auth.test.ts
+    institutions/index.ts, institutions.test.ts
+    iam/index.ts, iam.test.ts
 
 docs/
   adr/
@@ -591,6 +694,12 @@ docs/
     0006-shared-contracts-package.md
     0007-testing-strategy.md
     0008-ci-pipeline.md
+    0009-tenancy-and-rls.md
+    0010-token-strategy-and-csrf.md
+    0011-idempotency-keys.md
+    0012-rbac-model-and-role-tiers.md
+    0013-invites-and-notify-worker.md
+    0014-permission-caching.md
 
 infra/
   .env                        # gitignored local dev credentials
@@ -621,26 +730,32 @@ README.md                     # prerequisites, quick start, ports, scripts, stru
 
 ## 11. Suggested next steps
 
-Pick these up in later phases (do not add placeholders now):
+Module 1 (auth, multi-tenancy, RBAC) is being built one sub-step at a time,
+each verified and approved before the next. Approved plan summary:
 
-1. **Module 1a — domain schema + RLS.** Replace the placeholder `institutions`
-   table with `users`, `institutions`, `memberships`, `sessions`, `audit_log`;
-   generate a Drizzle migration as `learnloop_owner`; add RLS policies and a
-   tenant setting (`SET LOCAL app.institution_id`). The app role is already
-   `NOBYPASSRLS`, so policies will actually apply.
-2. **Module 1b — auth.** Register/login/logout/me, argon2 password hashing,
-   opaque httpOnly session cookie stored in `sessions`, Zod contracts in
-   `@learnloop/shared`, Redis-backed rate limiting.
-3. **Module 1c — authorization.** `@RequirePermission(...)` guard driven by the
-   `permissions` constants, institution-scoped database access, unit tests for
-   the permission matrix, integration test proving tenant A cannot read tenant B.
-4. **Module 1d — web session.** Login page, session-aware `apiFetch`, protected
-   route, validated `SessionUser` contract.
-5. Add real worker processors and scheduled jobs; delete the `demo` module and
-   remove the temporary keep-alive intervals once real handles exist.
-6. Optionally add `server`/`worker`/`scheduler` services to
-   `infra/docker-compose.yml` using the Dockerfile in this repo.
-7. Keep this document and `docs/adr/` updated; new decisions get a new ADR.
+1. ~~**1.1 Tenancy schema + RLS**~~ — done 2026-12-05.
+2. ~~**1.2 Auth core**~~ — done 2026-12-05: email signup/login, Argon2id, 15-min HS256 JWT access
+   token (active institution claim), rotating hashed refresh token in an
+   httpOnly cookie with family reuse detection (10 s grace for concurrent
+   refresh), CSRF header + Origin check, Helmet, RFC 9457 filter, global
+   deny-by-default guard, Redis rate limits. ADR 0010.
+3. ~~**1.3 Institutions, switching, branches, email invites**~~ — done
+   2026-12-05 (notify queue, worker gets DatabaseModule, idempotency keys,
+   role tiers). ADRs 0011-0013.
+4. ~~**1.4 RBAC**~~ — done 2026-12-05: permission cache + invalidation,
+   members and custom roles endpoints, role tiers on membership changes,
+   route-marking test, endpoint x role matrix. ADR 0014.
+5. **1.5** phone OTP login, **1.6** TOTP 2FA + Google OIDC, **1.7** guardian
+   links + minors' consent + pseudonymize, **1.8** CSV/XLSX bulk onboarding,
+   **1.9** super-admin impersonation.
+
+Out of Module 1: ABAC (FR-1.8/1.9), academic tables, `audit_logs`, web UI,
+storage. `TODO(openapi)`: spec 14.7 OpenAPI via @nestjs/swagger is deferred
+until the Module 1 endpoints are stable.
+
+Later: real worker processors (delete `demo` and the keep-alive intervals),
+optional app services in `infra/docker-compose.yml`. Keep this document and
+`docs/adr/` updated; new decisions get a new ADR.
 
 ---
 
@@ -1113,3 +1228,263 @@ learnloop-postgres` → `/health/live` stays 200 → 200 again after restart
 
 - Status page with live API data (no API was running in that worktree); the
   data path is unchanged.
+
+### 2026-12-05 — Module 1.1: tenancy schema + forced RLS
+
+**Created**
+
+- `packages/db/src/schema/` (`users.ts`, `tenancy.ts`, `rls.ts`, `index.ts`)
+  replacing `src/schema.ts`: `users` (global), `institutions` (placeholder
+  extended with `timezone` default `Asia/Dhaka` and `updated_at`), `branches`,
+  `permissions`, `roles`, `role_permissions`, `memberships`; RLS policies
+  declared with `pgPolicy`.
+- `migrations/0002_tenancy.sql` (drizzle-kit generated) and
+  `migrations/0003_rls_force_seed.sql` (custom: seed, FORCE RLS, REVOKE DML on
+  `permissions` from `learnloop_app`). The seed SQL was printed from
+  `ROLE_PERMISSIONS` by a throwaway script, not typed by hand.
+- `packages/db/src/tenant.ts`: `withTenant`, `withUser`, `withLookup`
+  (`set_config(..., true)` per transaction, UUID validation) + unit tests.
+- `packages/db/src/rls.int.test.ts` (21 tests).
+- `apps/server/src/common/tenancy/`: `TenantContext` (CLS key `tenant`),
+  `TenantDb`, global `TenancyModule` + unit tests.
+- `docs/adr/0009-tenancy-and-rls.md`.
+
+**Changed**
+
+- `@learnloop/shared` permissions: added `institution:manage`,
+  `member:manage`, `role:manage` (not in spec matrix; approved 2026-12-05),
+  `RoleKeySchema`, `SYSTEM_ROLE_NAMES`, `ROLE_PERMISSIONS`. A test checks the
+  mapping against the spec matrix cell by cell.
+- `packages/db`: `drizzle.config.ts` points at `src/schema/index.ts`;
+  `@learnloop/shared` added as a devDependency (seed drift test).
+- `packages/db/src/database.int.test.ts`: expects 4 migrations; the app-role
+  DML check now uses the global `users` table (`institutions` is RLS-protected).
+- `apps/server/src/app.module.ts`: imports `TenancyModule`.
+
+**Decisions**
+
+- Policies live in the Drizzle schema (user request); FORCE, seed and REVOKE
+  are in one custom migration because drizzle-kit cannot express them.
+- Fail closed via `nullif(current_setting(..., true), '')::uuid`.
+- `institutions` SELECT also allows memberships of `app.user_id`;
+  `memberships` SELECT also allows `user_id = app.user_id`.
+- Composite FKs keep `role_permissions` and `memberships.branch_id` in the
+  same tenant as their role/branch; a plain FK still checks that `role_id`
+  exists for system rows (MATCH SIMPLE skips composites containing NULL).
+- Spec matrix copied literally, including Owner "–" on `submission:grade` and
+  `attendance:mark` (awaiting user confirmation).
+
+**Verified**
+
+- `pnpm format:check` clean; `turbo run lint typecheck test build` → 19/19.
+- `pnpm test:integration`: db 27/27 (database 6, rls 21), server 2/2.
+- Deliberate break: removing `FORCE` on `branches` from 0003 made 2 tests fail
+  ("FORCE applies to the table owner too": expected 2 to be 0; catalog scan:
+  "branches: RLS forced: expected false to be true"). Restored; 27/27 again.
+
+**Not verified**
+
+- `pnpm db:migrate` against the local dev database (this worktree has no
+  `packages/db/.env`). Run it after pulling this change.
+- CI on GitHub (nothing pushed).
+
+### 2026-12-05 — Module 1.2: auth core (email, JWT, rotating refresh, CSRF)
+
+**Created**
+
+- `apps/server/src/modules/auth/`: `AuthController` (`POST /auth/signup`,
+  `/login`, `/refresh`, `/logout`, `/logout-all`, `GET /auth/me`),
+  `AuthService`, `PasswordService` (Argon2id m=19456 t=2 p=1),
+  `TokenService` (HS256 via `jose`, pinned alg/iss/aud), `RefreshTokenService`
+  (hashed tokens, conditional-UPDATE rotation, family revocation, 10 s race
+  grace), `UsersService`, global `AuthGuard` (deny by default),
+  `access-policy.ts` (`@Public`, `@Authenticated`, `@PlatformAdmin`),
+  `CsrfGuard`, `PlatformAdminMiddleware` (Bull Board).
+- `apps/server/src/common/errors/` (`ProblemException`, `parseOrThrow`,
+  `sendProblem`, global `ProblemDetailsFilter`), `common/http/configure-app.ts`
+  (Helmet, cookie-parser, CORS; used by `main.api.ts` and tests),
+  `common/rate-limit/` (Redis fixed window, hashed keys, fails closed).
+- `packages/db/src/schema/auth.ts` + `migrations/0004_refresh_tokens.sql`
+  (global `refresh_tokens`; claim column `active_institution_id`).
+- `packages/shared/src/auth/` (signup/login/token/me/claims schemas, cookie and
+  CSRF header constants) + tests.
+- Tests: `token.service.test.ts` (7), `guards.test.ts` (7),
+  `problem-details.filter.test.ts` (3), `auth.int.test.ts` (18).
+- `docs/adr/0010-token-strategy-and-csrf.md`.
+
+**Changed**
+
+- Env: `JWT_SECRET` (required, 32+), `ACCESS_TOKEN_TTL_SECONDS`,
+  `REFRESH_TOKEN_TTL_SECONDS`, `COOKIE_SECURE`; `.env.example` updated.
+- `app.module.ts`: `RateLimitModule`, `AuthModule`, global
+  `ProblemDetailsFilter`, Bull Board `middleware: PlatformAdminMiddleware`.
+- `/health/*` is `@Public`; `/health/ready` sets 503 via passthrough response
+  (still returns the HealthResponse contract, not a problem).
+- `/demo/*` is `@PlatformAdmin`, validates with `parseOrThrow`.
+- CORS allows the `x-csrf` header. Logger redacts body credential/PII paths.
+- `@learnloop/db` re-exports `and, eq, gt, isNull, sql` (server does not depend
+  on drizzle-orm directly).
+- Server deps: `@node-rs/argon2`, `jose`, `helmet`, `cookie-parser`; dev:
+  `@types/cookie-parser`, `@types/express`.
+- Server integration tests now use SWC and start Postgres + Redis.
+- Existing e2e tests use `configureApp`, a test `JWT_SECRET`, and an admin
+  token for `/demo`. `database.int.test.ts` expects 5 migrations.
+
+**Decisions**
+
+- `refresh_tokens.active_institution_id` (not `institution_id`) so the RLS
+  catalog scan does not treat this global table as tenant data.
+- Concurrent-refresh loser keeps the cookie (does not clear what the winner set).
+- Rate limiter fails closed (503) when Redis is down.
+- Signup with an existing email returns 409 (documented enumeration trade-off).
+- `trust proxy` stays off; rate limits key on the socket address.
+
+**Verified**
+
+- `format:check` clean; `turbo run lint typecheck build` green; unit tests:
+  shared 19, web 8, db 4, server 42; integration: db 27, server 20 (auth 18,
+  queue 2).
+- Deliberate break: removing `AND used_at IS NULL` from the rotation UPDATE
+  made 2 integration tests fail (replayed token got 200; concurrent refresh
+  gave [200, 200]). Restored; all pass again.
+
+**Not verified**
+
+- The local dev API with the user's own `apps/server/.env`: it has no
+  `JWT_SECRET` yet, so the API will refuse to start until one is added (copy the
+  new lines from `.env.example`). `pnpm db:migrate` still pending on the dev DB.
+- Timing equality of login responses (only bodies/status are compared).
+- CI on GitHub (nothing pushed).
+
+### 2026-12-05 — Module 1.3: institutions, switching, branches, email invites
+
+**Created**
+
+- `packages/db/src/schema/invites.ts` + `migrations/0005_invites.sql`
+  (generated: `invites`, `invites_lookup_select`, `roles_member_select`, own-
+  membership policies limited to "no tenant set") and
+  `migrations/0006_invites_force_rls.sql` (custom: FORCE RLS on `invites`).
+  `lookupByHashPolicy` / `CURRENT_LOOKUP_HASH` in `schema/rls.ts`.
+- `@learnloop/shared` `institutions/`: institution, membership, switch,
+  branch and invite schemas, `Idempotency-Key` constants; `notify` queue,
+  `NOTIFY_JOBS`, `EmailInviteJobSchema` (ids only).
+- Server: `modules/iam` (`PermissionService`, `canGrantRole`, global
+  `IamModule`), `modules/institutions` (institutions + branches),
+  `modules/invites` (create/list/accept, `notify` queue registration),
+  `modules/notify` (worker: `NotifyProcessor`, `InviteDeliveryService`,
+  `SmtpMailer` via nodemailer), `common/idempotency`, `common/crypto`,
+  `common/http/cursor.ts`, `common/errors/pg-code.ts`,
+  `common/tenancy/require-context.ts`.
+- `@RequirePermission(...)` policy in `access-policy.ts`, enforced by
+  `AuthGuard` (active institution + every key, DB read per request).
+- `POST /auth/switch-institution` (Bearer + refresh cookie + CSRF): rotates the
+  refresh token in the same family with the new institution claim.
+- Tests: `institutions.int.test.ts` (24), `role-tiers.test.ts` (4),
+  `idempotency.interceptor.test.ts` (2), guard permission tests (5),
+  `institutions.test.ts` in shared (3), 6 new `rls.int.test.ts` tests.
+- ADRs 0011 (idempotency keys), 0012 (RBAC-only model, added keys, role
+  tiers), 0013 (invites, worker-minted tokens, notify queue).
+
+**Changed**
+
+- `AuthService.refresh`: drops the institution claim (token and stored
+  refresh row) when the membership is no longer ACTIVE (was `TODO(1.3)`).
+- `RefreshTokenService.rotate(token, { userId, activeInstitutionId })`;
+  `wrong_user` reason (another user's cookie is refused, its family untouched).
+- Worker imports `DatabaseModule` and `NotifyProcessorModule`; ADR 0004 marked
+  as extended by 0013.
+- Env: `SMTP_URL`, `MAIL_FROM` (defaults for Mailpit); `.env.example`.
+- CORS: allows `Idempotency-Key`, exposes `Idempotent-Replayed`.
+- Bull Board (dev) also shows the `notify` queue.
+- `database.int.test.ts` expects 7 migrations.
+- Server deps: `nodemailer` ^10.6.3; dev: `@types/nodemailer` ^8.0.2.
+
+**Decisions**
+
+- Role tiers instead of a permission-subset rule (user's choice): only an
+  Owner grants Owner; `member:manage` grants any other role; `user:invite`
+  alone grants only the system Student role.
+- `@RequirePermission` lands now with a plain DB read; caching is 1.4.
+- `Idempotency-Key` is required (400 without it); 24 h replay, 409 while in
+  flight, 422 on a different body, 503 when Redis is down.
+- The worker mints invite tokens; jobs carry ids only; links use a URL
+  fragment. Unknown token 404, expired/used 410, wrong account 403.
+- Security fix found while building: own-membership policies applied inside a
+  tenant transaction too, so memberships in institution B were visible (and
+  would have counted towards permissions) inside A. They now require "no
+  tenant set", as ADR 0009 described. `PermissionService` also filters
+  `institution_id` explicitly.
+- Invites take a `roleId`; system role ids are discoverable only via the DB
+  until 1.4 adds `GET /roles`.
+
+**Verified**
+
+- `format:check` clean; `turbo run lint typecheck test build` → 19/19 tasks;
+  unit tests: shared 22, web 8, db 4, server 53.
+- `test:integration`: db 33/33, server 44/44 (auth 18, institutions 24,
+  queue 2).
+- nodemailer (same `smtp://localhost:1025` URL) delivered a test message to the
+  local Mailpit; Mailpit's search API found it.
+
+**Not verified**
+
+- The worker process end to end against the dev stack (needs
+  `pnpm db:migrate` on the dev database, not run). The delivery service and
+  processor logic are covered by integration tests with a capturing mailer.
+- `@types/nodemailer` 8 describes nodemailer 8; only `createTransport(url)`,
+  `sendMail` and `close` are used, which behave the same in 10.
+- CI on GitHub (nothing pushed).
+
+### 2026-12-05 — Module 1.4: RBAC cache, members, custom roles, route marking
+
+**Created**
+
+- `PermissionService` cache (rewrite): in-process map (30 s, only while
+  subscribed to `perm:invalidate`) -> Redis `perm:<inst>:<user>` (10 min)
+  -> database. Entries are tagged with `perm:ver:<inst>`, read before the
+  database; `invalidate(inst)` (in the transaction, 503 if Redis is down) and
+  `invalidateAfterCommit(inst)` bump the version and publish.
+- `modules/iam`: `MembersController`/`MembersService` (`GET /members`,
+  `PATCH /members/:id`), `RolesController`/`RolesService` (`GET/POST/PATCH/
+DELETE /roles`).
+- `@learnloop/shared` `iam/`: member and role schemas (custom role keys are
+  slugs, never a system role key; permission sets deduplicated) + tests.
+- `src/iam.int.test.ts` (19 tests) and `src/test-support/int-harness.ts`.
+- ADR 0014 (permission caching, role-definition tier).
+
+**Changed**
+
+- Invite accept invalidates the institution's permission cache.
+- `institutions.int.test.ts`: the "suspended membership" test suspends
+  through `PATCH /members` instead of raw SQL (raw SQL now meets the cache).
+- `tsconfig.build.json` excludes `src/test-support/**`.
+- ADR 0012 marked as extended by 0014.
+
+**Decisions**
+
+- Invalidation is per institution (version counter), not per user: simple,
+  and safe against readers that race a change.
+- Writing roles needs `role:manage` AND `member:manage` (Admin tier), so a
+  custom role holding `role:manage` cannot add keys to itself.
+- Member changes need `canGrantRole` for the current and the new role;
+  status only `active` <-> `suspended`; at least one active Owner always
+  (active Owners locked in order, then the target row).
+- `GET /roles` stays `role:manage` as planned. Open point: a Teacher cannot
+  look up the Student role id to invite Students.
+
+**Verified**
+
+- `format:check` clean; `turbo run lint typecheck test build` -> 19/19;
+  unit tests: shared 26, web 8, db 4, server 53.
+- `test:integration`: db 33/33, server 63/63 (auth 18, institutions 24,
+  iam 19, queue 2). `iam.int.test.ts` passed 3 runs in a row.
+- Deliberate break: making the guard's permission check always pass made 7
+  `iam.int.test.ts` tests fail (the matrix listed e.g. "teacher GET /members:
+  got 200, expected 403"). Restored; all pass.
+
+**Not verified**
+
+- Behaviour with several real API processes (simulated with a second
+  `PermissionService` instance on its own Redis connections).
+- Cache hit rate / latency under load (no load tests yet).
+- CI on GitHub (nothing pushed).
