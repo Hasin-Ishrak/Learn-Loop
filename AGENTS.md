@@ -7,7 +7,7 @@
 > 2. Append a dated entry to **Session log** describing what changed and what was verified.
 > 3. Do not remove history from the session log unless the user asks.
 >
-> Last updated: **2026-12-02**
+> Last updated: **2026-12-05**
 
 ---
 
@@ -1088,3 +1088,28 @@ learnloop-postgres` → `/health/live` stays 200 → 200 again after restart
   page renders unstyled (data is correct: "All systems operational", API `ok`,
   Database/Redis `up`). A future code change should import the stylesheet from
   `src/routes/__root.tsx` (or add it to the root route's `head.links`).
+  _Fixed 2026-12-05, see below._
+
+### 2026-12-05 — Web: link the Tailwind stylesheet from the root route
+
+**Changed**
+
+- `apps/web/src/routes/__root.tsx`: `import appCss from "../styles.css?url"`
+  and `{ rel: "stylesheet", href: appCss }` added to the root route's
+  `head.links` (the standard TanStack Start pattern). Vite + `@tailwindcss/vite`
+  now process `styles.css`, and the SSR HTML links it in `<head>`.
+
+**Verified**
+
+- `pnpm --filter @learnloop/web build` emits
+  `dist/client/assets/styles-*.css` (12.4 kB) containing the utilities the
+  page uses (e.g. `max-w-3xl`) and the `--color-*` tokens.
+- `vite dev`: SSR HTML contains `<link rel="stylesheet" href="/src/styles.css">`;
+  in the browser the body has background `rgb(250, 250, 249)` and the Manrope
+  font, and the status page renders with its intended layout.
+- `format:check` passes; `turbo run lint typecheck test build` → 19/19 tasks.
+
+**Not verified**
+
+- Status page with live API data (no API was running in that worktree); the
+  data path is unchanged.
