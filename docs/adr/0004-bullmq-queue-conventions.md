@@ -1,6 +1,6 @@
 # ADR 0004 — BullMQ queue conventions
 
-- **Status:** Accepted
+- **Status:** Accepted (extended by [0013](./0013-invites-and-notify-worker.md): the worker connects to Postgres)
 - **Date:** 2026-11-21
 
 ## Context

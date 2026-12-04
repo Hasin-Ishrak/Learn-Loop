@@ -43,7 +43,9 @@ describe("Testcontainers Postgres: migrations and two-role model", () => {
     const before = await owner.query<{ count: number }>(
       `SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`,
     );
-    expect(before.rows[0]?.count).toBe(2);
+    // 0000 placeholder, 0001 extensions, 0002 tenancy, 0003 RLS force + seed,
+    // 0004 refresh tokens.
+    expect(before.rows[0]?.count).toBe(7);
 
     await migrate(drizzle(owner), { migrationsFolder: MIGRATIONS_FOLDER });
 
@@ -76,20 +78,22 @@ describe("Testcontainers Postgres: migrations and two-role model", () => {
   });
 
   it("app role can INSERT/SELECT but cannot CREATE or DROP tables", async () => {
-    const inserted = await app.query<{ name: string }>(
-      `INSERT INTO institutions (name) VALUES ('integration test') RETURNING name`,
+    // users is a global table (no RLS); tenant tables are covered in
+    // rls.int.test.ts.
+    const inserted = await app.query<{ full_name: string }>(
+      `INSERT INTO users (email, full_name) VALUES ('role-check@example.test', 'integration test') RETURNING full_name`,
     );
-    expect(inserted.rows[0]?.name).toBe("integration test");
+    expect(inserted.rows[0]?.full_name).toBe("integration test");
 
     const selected = await app.query<{ count: number }>(
-      `SELECT count(*)::int AS count FROM institutions`,
+      `SELECT count(*)::int AS count FROM users`,
     );
     expect(selected.rows[0]?.count).toBeGreaterThanOrEqual(1);
 
     await expect(
       app.query(`CREATE TABLE public.nope (id int)`),
     ).rejects.toThrow(/permission denied/i);
-    await expect(app.query(`DROP TABLE institutions`)).rejects.toThrow(
+    await expect(app.query(`DROP TABLE users`)).rejects.toThrow(
       /must be owner/i,
     );
   });

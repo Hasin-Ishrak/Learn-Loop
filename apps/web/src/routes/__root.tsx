@@ -7,6 +7,9 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { Outlet } from "@tanstack/react-router";
 import { env } from "../env.js";
+// `?url` makes Vite (and the Tailwind plugin) process the stylesheet and
+// return its served URL, which the root route links in <head> for SSR.
+import appCss from "../styles.css?url";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -26,6 +29,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         href: "https://fonts.gstatic.com",
         crossOrigin: "anonymous",
       },
+      { rel: "stylesheet", href: appCss },
     ],
   }),
   component: RootComponent,

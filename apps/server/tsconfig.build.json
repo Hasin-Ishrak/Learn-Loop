@@ -3,5 +3,11 @@
   "compilerOptions": {
     "noEmit": false
   },
-  "exclude": ["dist", "node_modules", "src/**/*.test.ts", "vitest*.ts"]
+  "exclude": [
+    "dist",
+    "node_modules",
+    "src/**/*.test.ts",
+    "src/test-support/**",
+    "vitest*.ts"
+  ]
 }

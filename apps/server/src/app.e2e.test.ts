@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AppModule } from "./app.module.js";
 import { DatabaseService } from "./common/database/database.service.js";
 import { RedisService } from "./common/redis/redis.service.js";
-import { getCorsOptions } from "./common/cors/cors-options.js";
+import { configureApp } from "./common/http/configure-app.js";
 import { parseEnv } from "./common/config/env.js";
 
 const testEnv = parseEnv({
@@ -17,6 +17,7 @@ const testEnv = parseEnv({
     "postgresql://learnloop_app:learnloop_app_dev@localhost:5432/learnloop",
   REDIS_URL: "redis://localhost:6379",
   WEB_ORIGIN: "http://localhost:5173",
+  JWT_SECRET: "e2e-test-secret-e2e-test-secret-000001",
 });
 
 describe("health endpoints", () => {
@@ -40,7 +41,7 @@ describe("health endpoints", () => {
         })
         .compile();
       app = moduleRef.createNestApplication();
-      app.enableCors(getCorsOptions(testEnv));
+      configureApp(app, testEnv);
       await app.init();
     });
     afterAll(async () => app.close());
@@ -84,7 +85,7 @@ describe("health endpoints", () => {
         })
         .compile();
       app = moduleRef.createNestApplication();
-      app.enableCors(getCorsOptions(testEnv));
+      configureApp(app, testEnv);
       await app.init();
     });
     afterAll(async () => app.close());
@@ -122,7 +123,7 @@ describe("health endpoints", () => {
         })
         .compile();
       app = moduleRef.createNestApplication();
-      app.enableCors(getCorsOptions(testEnv));
+      configureApp(app, testEnv);
       await app.init();
     });
     afterAll(async () => app.close());
@@ -153,7 +154,7 @@ describe("CORS", () => {
       })
       .compile();
     app = moduleRef.createNestApplication();
-    app.enableCors(getCorsOptions(testEnv));
+    configureApp(app, testEnv);
     await app.init();
   });
   afterAll(async () => app.close());

@@ -6,6 +6,8 @@ import { z } from "zod";
  */
 export const QUEUE_NAMES = {
   demo: "demo",
+  /** Outbound email/SMS (Module 1.3+). */
+  notify: "notify",
   /** Used only by @learnloop/server integration tests in a throwaway Redis. */
   testIntegration: "test-integration",
 } as const;
@@ -29,3 +31,19 @@ export const DemoPingRequestSchema = z.object({
 });
 
 export type DemoPingRequest = z.infer<typeof DemoPingRequestSchema>;
+
+/** Job names on the notify queue. */
+export const NOTIFY_JOBS = {
+  emailInvite: "email.invite",
+} as const;
+
+/**
+ * Sends an institution invite. Carries ids only: the worker mints the invite
+ * token right before sending, so no secret or address is stored in Redis.
+ */
+export const EmailInviteJobSchema = z.object({
+  institutionId: z.string().uuid(),
+  inviteId: z.string().uuid(),
+  invitedBy: z.string().uuid(),
+});
+export type EmailInviteJob = z.infer<typeof EmailInviteJobSchema>;

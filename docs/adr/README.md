@@ -13,6 +13,12 @@ An ADR explains **why** the code looks the way it does; it is not a tutorial.
 | 0006   | [Shared contracts package][6]                       | Accepted | 2026-11-21 |
 | 0007   | [Testing strategy][7]                               | Accepted | 2026-11-21 |
 | 0008   | [CI pipeline][8]                                    | Accepted | 2026-12-01 |
+| 0009   | [Tenancy and row-level security][9]                 | Accepted | 2026-12-05 |
+| 0010   | [Token strategy and CSRF protection][10]            | Accepted | 2026-12-05 |
+| 0011   | [Idempotency keys for creation POSTs][11]           | Accepted | 2026-12-05 |
+| 0012   | [RBAC-only model, added keys and role tiers][12]    | Accepted | 2026-12-05 |
+| 0013   | [Email invites and the notify worker][13]           | Accepted | 2026-12-05 |
+| 0014   | [Permission caching and role-definition tier][14]   | Accepted | 2026-12-05 |
 
 [1]: ./0001-modular-monolith-three-entrypoints.md
 [2]: ./0002-monorepo-tooling.md
@@ -22,6 +28,12 @@ An ADR explains **why** the code looks the way it does; it is not a tutorial.
 [6]: ./0006-shared-contracts-package.md
 [7]: ./0007-testing-strategy.md
 [8]: ./0008-ci-pipeline.md
+[9]: ./0009-tenancy-and-rls.md
+[10]: ./0010-token-strategy-and-csrf.md
+[11]: ./0011-idempotency-keys.md
+[12]: ./0012-rbac-model-and-role-tiers.md
+[13]: ./0013-invites-and-notify-worker.md
+[14]: ./0014-permission-caching.md
 
 Statuses: `Proposed`, `Accepted`, `Deprecated`, `Superseded by NNNN`.
 

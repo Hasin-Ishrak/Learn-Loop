@@ -3,8 +3,8 @@ import type { Env } from "../config/env.js";
 import { DatabaseService } from "./database.service.js";
 
 /**
- * Global database module. Only the API imports this today; worker and scheduler
- * do not connect to Postgres yet (they will in later phases).
+ * Global database module (app role). Imported by the API and the worker;
+ * the scheduler does not connect to Postgres yet.
  */
 @Module({})
 export class DatabaseModule {

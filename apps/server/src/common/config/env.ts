@@ -1,17 +1,50 @@
 import { z } from "zod";
 
-export const envSchema = z.object({
-  NODE_ENV: z
-    .enum(["development", "test", "production"])
-    .default("development"),
-  API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  LOG_LEVEL: z
-    .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
-    .default("info"),
-  DATABASE_URL: z.string().url(),
-  REDIS_URL: z.string().url(),
-  WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
-});
+const booleanString = z
+  .enum(["true", "false"])
+  .transform((value) => value === "true");
+
+export const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(["development", "test", "production"])
+      .default("development"),
+    API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    LOG_LEVEL: z
+      .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+      .default("info"),
+    DATABASE_URL: z.string().url(),
+    REDIS_URL: z.string().url(),
+    WEB_ORIGIN: z.string().url().default("http://localhost:5173"),
+    // FR-1.2. HS256 signing key; 32+ characters (256 bits for HS256).
+    JWT_SECRET: z
+      .string()
+      .min(32, "must be at least 32 characters (HS256 key)"),
+    ACCESS_TOKEN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(60)
+      .max(3600)
+      .default(900),
+    REFRESH_TOKEN_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(3600)
+      .default(60 * 60 * 24 * 30),
+    // Secure cookie flag. Defaults to true in production, false otherwise
+    // (local dev runs over http://localhost).
+    COOKIE_SECURE: booleanString.optional(),
+    // Outbound email (invites, Module 1.3). Local dev and CI use Mailpit.
+    SMTP_URL: z.string().url().default("smtp://localhost:1025"),
+    MAIL_FROM: z
+      .string()
+      .min(3)
+      .default("LearnLoop <no-reply@learnloop.local>"),
+  })
+  .transform((env) => ({
+    ...env,
+    COOKIE_SECURE: env.COOKIE_SECURE ?? env.NODE_ENV === "production",
+  }));
 
 export type Env = z.infer<typeof envSchema>;
 
