@@ -23,6 +23,8 @@ const testEnv = parseEnv({
     "postgresql://learnloop_app:learnloop_app_dev@localhost:5432/learnloop",
   REDIS_URL: "redis://localhost:6379",
   JWT_SECRET: "e2e-test-secret-e2e-test-secret-000001",
+  OTP_PEPPER: "test-otp-pepper-test-otp-pepper-000001",
+  ENCRYPTION_KEY: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
 });
 
 const ADMIN = "6f1c2a7e-2c1b-4b9e-9d55-1b0f8a3c2d10";

@@ -4,17 +4,22 @@ import {
   EmailInviteJobSchema,
   NOTIFY_JOBS,
   QUEUE_NAMES,
+  SmsOtpJobSchema,
 } from "@learnloop/shared";
 import type { Job } from "bullmq";
 
 import { InviteDeliveryService } from "./invite-delivery.service.js";
+import { OtpDeliveryService } from "./otp-delivery.service.js";
 
 /** Outbound notifications. Runs in the worker process only. */
 @Processor(QUEUE_NAMES.notify)
 export class NotifyProcessor extends WorkerHost {
   private readonly logger = new Logger(NotifyProcessor.name);
 
-  constructor(private readonly invites: InviteDeliveryService) {
+  constructor(
+    private readonly invites: InviteDeliveryService,
+    private readonly otps: OtpDeliveryService,
+  ) {
     super();
   }
 
@@ -24,6 +29,12 @@ export class NotifyProcessor extends WorkerHost {
         const parsed = EmailInviteJobSchema.safeParse(job.data);
         if (!parsed.success) throw new Error(`invalid ${job.name} job data`);
         await this.invites.deliver(parsed.data);
+        return;
+      }
+      case NOTIFY_JOBS.smsOtp: {
+        const parsed = SmsOtpJobSchema.safeParse(job.data);
+        if (!parsed.success) throw new Error(`invalid ${job.name} job data`);
+        await this.otps.deliver(parsed.data);
         return;
       }
       default:

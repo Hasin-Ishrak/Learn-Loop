@@ -35,9 +35,43 @@ export const InstitutionSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   timezone: z.string(),
+  /** FR-1.3: Owner, Admin and Accountant must use 2FA here. */
+  mfaRequiredForPrivileged: z.boolean(),
   createdAt: z.string().datetime(),
 });
 export type Institution = z.infer<typeof InstitutionSchema>;
+
+/** An IANA time zone name the runtime knows, e.g. "Asia/Dhaka". */
+export const TimezoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: value });
+      return true;
+    } catch {
+      return false;
+    }
+  }, "must be an IANA time zone");
+
+/** PATCH /institutions/current (institution:manage). */
+export const UpdateInstitutionRequestSchema = z
+  .object({
+    timezone: TimezoneSchema.optional(),
+    mfaRequiredForPrivileged: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (body) =>
+      body.timezone !== undefined ||
+      body.mfaRequiredForPrivileged !== undefined,
+    "nothing to update",
+  );
+export type UpdateInstitutionRequest = z.infer<
+  typeof UpdateInstitutionRequestSchema
+>;
 
 export const MyMembershipSchema = z.object({
   id: z.string().uuid(),

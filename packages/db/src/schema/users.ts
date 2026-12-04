@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -34,6 +35,14 @@ export const users = pgTable(
     // Platform Super Admin is a flag, not a tenant role (spec 2.2).
     isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
     status: userStatus("status").notNull().default("active"),
+    // FR-1.3 TOTP 2FA (ADR 0016). The secret is AES-256-GCM encrypted
+    // (ENCRYPTION_KEY). A secret without totp_enabled_at is a pending
+    // enrolment. totp_last_step is the last accepted 30 s step (no replay).
+    totpSecretEnc: text("totp_secret_enc"),
+    totpEnabledAt: timestamp("totp_enabled_at", { withTimezone: true }),
+    totpLastStep: bigint("totp_last_step", { mode: "number" }),
+    // FR-1.3 Google login: the OpenID Connect subject.
+    googleSub: text("google_sub"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -44,6 +53,7 @@ export const users = pgTable(
   (t) => [
     uniqueIndex("users_email_key").on(t.email),
     uniqueIndex("users_phone_key").on(t.phone),
+    uniqueIndex("users_google_sub_key").on(t.googleSub),
     check(
       "users_email_or_phone",
       sql`${t.email} IS NOT NULL OR ${t.phone} IS NOT NULL`,

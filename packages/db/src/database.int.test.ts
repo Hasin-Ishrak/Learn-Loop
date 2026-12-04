@@ -45,7 +45,7 @@ describe("Testcontainers Postgres: migrations and two-role model", () => {
     );
     // 0000 placeholder, 0001 extensions, 0002 tenancy, 0003 RLS force + seed,
     // 0004 refresh tokens.
-    expect(before.rows[0]?.count).toBe(7);
+    expect(before.rows[0]?.count).toBe(9);
 
     await migrate(drizzle(owner), { migrationsFolder: MIGRATIONS_FOLDER });
 

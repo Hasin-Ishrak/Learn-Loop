@@ -7,15 +7,20 @@ import type {
   Institution,
   MembershipStatus,
   MyInstitution,
+  UpdateInstitutionRequest,
 } from "@learnloop/shared";
 
 import { DatabaseService } from "../../common/database/database.service.js";
+import { ProblemException } from "../../common/errors/problem.js";
 import { decodeCursor, toPage } from "../../common/http/cursor.js";
+import { TenantDb } from "../../common/tenancy/tenant-db.service.js";
+import { UsersService } from "../auth/users.service.js";
 
 interface InstitutionRow extends Record<string, unknown> {
   id: string;
   name: string;
   timezone: string;
+  mfa_required_for_privileged: boolean;
   created_at: Date;
 }
 
@@ -33,7 +38,11 @@ interface MembershipRow extends Record<string, unknown> {
 export class InstitutionsService {
   private readonly logger = new Logger(InstitutionsService.name);
 
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly tenantDb: TenantDb,
+    private readonly users: UsersService,
+  ) {}
 
   /**
    * FR-1.4: any signed-in user may create an institution and becomes its
@@ -49,7 +58,7 @@ export class InstitutionsService {
       async (tx) => {
         const inserted = await tx.execute<InstitutionRow>(sql`
           INSERT INTO institutions (id, name) VALUES (${institutionId}, ${name})
-          RETURNING id, name, timezone, created_at`);
+          RETURNING id, name, timezone, mfa_required_for_privileged, created_at`);
         await tx.execute(sql`
           INSERT INTO memberships (institution_id, user_id, role_id, status)
           SELECT ${institutionId}, ${userId}, r.id, 'active'
@@ -64,6 +73,50 @@ export class InstitutionsService {
     return toInstitution(row);
   }
 
+  /**
+   * Updates the active institution. Turning on mandatory 2FA (FR-1.3) needs
+   * 2FA on the caller's own account first, so they cannot lock themselves out.
+   */
+  async update(
+    userId: string,
+    institutionId: string,
+    input: UpdateInstitutionRequest,
+  ): Promise<Institution> {
+    if (input.mfaRequiredForPrivileged === true) {
+      const user = await this.users.findById(userId);
+      if (!user?.totpEnabledAt) {
+        throw new ProblemException(409, {
+          detail:
+            "Turn on two-factor authentication for your own account first.",
+        });
+      }
+    }
+    const row = await this.tenantDb.run(async (tx) => {
+      const rows = await tx.execute<InstitutionRow>(sql`
+        UPDATE institutions
+        SET timezone = COALESCE(${input.timezone ?? null}, timezone),
+            mfa_required_for_privileged = COALESCE(
+              ${input.mfaRequiredForPrivileged ?? null}::boolean,
+              mfa_required_for_privileged),
+            updated_at = now()
+        WHERE id = ${institutionId}
+        RETURNING id, name, timezone, mfa_required_for_privileged, created_at`);
+      return rows.rows[0];
+    });
+    if (!row)
+      throw new ProblemException(404, { detail: "Institution not found." });
+    this.logger.log(
+      {
+        event: "institution.updated",
+        userId,
+        institutionId,
+        fields: Object.keys(input),
+      },
+      "institution settings changed",
+    );
+    return toInstitution(row);
+  }
+
   /** FR-1.4: the institutions the user belongs to, with their memberships. */
   async mine(
     userId: string,
@@ -72,7 +125,8 @@ export class InstitutionsService {
     const after = decodeCursor(page.cursor);
     return withUser(this.database.db, userId, async (tx) => {
       const institutions = await tx.execute<InstitutionRow>(sql`
-        SELECT id, name, timezone, created_at FROM institutions
+        SELECT id, name, timezone, mfa_required_for_privileged, created_at
+        FROM institutions
         WHERE ${after ? sql`id > ${after}` : sql`true`}
         ORDER BY id
         LIMIT ${page.limit + 1}`);
@@ -119,6 +173,7 @@ function toInstitution(row: InstitutionRow): Institution {
     id: row.id,
     name: row.name,
     timezone: row.timezone,
+    mfaRequiredForPrivileged: row.mfa_required_for_privileged,
     createdAt: new Date(row.created_at).toISOString(),
   };
 }

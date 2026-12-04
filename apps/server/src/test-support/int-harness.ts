@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 
 import type { INestApplication } from "@nestjs/common";
-import { Test } from "@nestjs/testing";
+import { Test, type TestingModuleBuilder } from "@nestjs/testing";
 import { createDb } from "@learnloop/db";
 import { Redis } from "ioredis";
 import request from "supertest";
@@ -27,7 +27,7 @@ function requireEnv(name: string): string {
 
 export const ORIGIN = "http://localhost:5173";
 
-export function integrationEnv(): Env {
+export function integrationEnv(extra: Record<string, string> = {}): Env {
   return parseEnv({
     NODE_ENV: "test",
     LOG_LEVEL: "silent",
@@ -35,6 +35,9 @@ export function integrationEnv(): Env {
     REDIS_URL: requireEnv("TEST_REDIS_URL"),
     WEB_ORIGIN: ORIGIN,
     JWT_SECRET: "int-test-secret-int-test-secret-000003",
+    OTP_PEPPER: "test-otp-pepper-test-otp-pepper-000001",
+    ENCRYPTION_KEY: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+    ...extra,
   });
 }
 
@@ -47,11 +50,19 @@ export interface Harness {
   close: () => Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
-  const env = integrationEnv();
-  const moduleRef = await Test.createTestingModule({
+export async function startHarness(
+  options: {
+    /** Replace providers, e.g. the Clock: `(b) => b.overrideProvider(...)`. */
+    override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
+    /** Extra env vars, e.g. the Google settings. */
+    env?: Record<string, string>;
+  } = {},
+): Promise<Harness> {
+  const env = integrationEnv(options.env);
+  const builder = Test.createTestingModule({
     imports: [AppModule.forRoot(env)],
-  }).compile();
+  });
+  const moduleRef = await (options.override?.(builder) ?? builder).compile();
   const app = moduleRef.createNestApplication();
   configureApp(app, env);
   await app.init();
