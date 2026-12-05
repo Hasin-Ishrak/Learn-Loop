@@ -8,13 +8,13 @@ import { SignJWT, jwtVerify } from "jose";
 
 import { ConfigService } from "../../common/config/config.module.js";
 
-export const JWT_ALGORITHM = "HS256";
+const JWT_ALGORITHM = "HS256";
 export const JWT_ISSUER = "learnloop";
 export const JWT_AUDIENCE = "learnloop-api";
 /** Second-factor tickets and Google state use their own audiences, so neither
  * can ever pass as an access token (and vice versa). */
-export const MFA_AUDIENCE = "learnloop-mfa";
-export const OIDC_STATE_AUDIENCE = "learnloop-oidc";
+const MFA_AUDIENCE = "learnloop-mfa";
+const OIDC_STATE_AUDIENCE = "learnloop-oidc";
 /** The Google sign-in round trip must finish within 10 minutes. */
 export const OIDC_STATE_TTL_SECONDS = 10 * 60;
 

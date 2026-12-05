@@ -16,9 +16,9 @@ import type { Grantor } from "./role-tiers.js";
 const KNOWN = new Set<string>(PERMISSIONS);
 
 /** Shared cache entry lifetime (Redis), seconds. */
-export const SHARED_TTL_SECONDS = 600;
+const SHARED_TTL_SECONDS = 600;
 /** In-process cache lifetime, ms; bounds staleness if a message is lost. */
-export const LOCAL_TTL_MS = 30_000;
+const LOCAL_TTL_MS = 30_000;
 /** A Redis call slower than this counts as "Redis down" (DB fallback). */
 const REDIS_TIMEOUT_MS = 250;
 const LOCAL_MAX_ENTRIES = 10_000;

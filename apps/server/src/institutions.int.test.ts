@@ -22,12 +22,11 @@ import { DatabaseService } from "./common/database/database.service.js";
 import { configureApp } from "./common/http/configure-app.js";
 import { InviteDeliveryService } from "./modules/notify/invite-delivery.service.js";
 import type { Mailer, OutgoingMail } from "./modules/notify/mailer.service.js";
-
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is missing — run pnpm test:integration`);
-  return value;
-}
+import {
+  cookieValue,
+  flushRateLimits,
+  requireEnv,
+} from "./test-support/helpers.js";
 
 const ORIGIN = "http://localhost:5173";
 const env = parseEnv({
@@ -83,10 +82,7 @@ afterAll(async () => {
   redis.disconnect();
 });
 
-beforeEach(async () => {
-  const keys = await redis.keys("rl:*");
-  if (keys.length > 0) await redis.del(...keys);
-});
+beforeEach(async () => flushRateLimits(redis));
 
 // ---------------------------------------------------------------- helpers
 
@@ -100,10 +96,7 @@ interface Session {
 }
 
 function refreshFrom(res: request.Response): string | undefined {
-  const cookies = ([] as string[]).concat(res.headers["set-cookie"] ?? []);
-  const match = cookies.find((c) => c.startsWith(`${REFRESH_COOKIE}=`));
-  const value = match?.split(";")[0]?.slice(REFRESH_COOKIE.length + 1);
-  return value ? value : undefined;
+  return cookieValue(res, REFRESH_COOKIE);
 }
 
 async function signup(): Promise<Session> {

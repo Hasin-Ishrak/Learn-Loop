@@ -21,6 +21,7 @@ import {
   startHarness,
   type Harness,
 } from "./test-support/int-harness.js";
+import { cookieValue, flushRateLimits } from "./test-support/helpers.js";
 
 /**
  * Google login (FR-1.3) against a local OpenID Connect issuer that behaves
@@ -184,10 +185,7 @@ afterAll(async () => {
   await issuer.stop();
 });
 
-beforeEach(async () => {
-  const keys = await h.redis.keys("rl:*");
-  if (keys.length > 0) await h.redis.del(...keys);
-});
+beforeEach(async () => flushRateLimits(h.redis));
 
 // ------------------------------------------------------------------ helpers
 
@@ -195,20 +193,11 @@ function cookies(res: { headers: Record<string, unknown> }): string[] {
   return (res.headers["set-cookie"] as string[] | undefined) ?? [];
 }
 
-function cookieValue(
-  res: { headers: Record<string, unknown> },
-  name: string,
-): string | null {
-  const line = cookies(res).find((c) => c.startsWith(`${name}=`));
-  const value = line?.split(";")[0]!.slice(name.length + 1);
-  return value ? value : null;
-}
-
 /** GET /auth/google/start: the authorization URL and the state cookie. */
 async function start(): Promise<{ location: string; stateCookie: string }> {
   const res = await h.http().get("/auth/google/start").expect(302);
   const stateCookie = cookieValue(res, OIDC_STATE_COOKIE);
-  expect(stateCookie).not.toBeNull();
+  expect(stateCookie).toBeDefined();
   return {
     location: res.headers.location as string,
     stateCookie: stateCookie!,
@@ -329,7 +318,7 @@ describe("Google login (FR-1.3)", () => {
       unverified.stateCookie,
     ).expect(403);
     expect(refused.body.detail).toMatch(/not verified/);
-    expect(cookieValue(refused, REFRESH_COOKIE)).toBeNull();
+    expect(cookieValue(refused, REFRESH_COOKIE)).toBeUndefined();
     expect((await userByEmail(email))!.google_sub).toBeNull();
 
     const verified = await start();
@@ -413,7 +402,7 @@ describe("Google login (FR-1.3)", () => {
     expect(new URLSearchParams(target.hash.slice(1)).get("ticket")).toEqual(
       expect.any(String),
     );
-    expect(cookieValue(res, REFRESH_COOKIE)).toBeNull();
+    expect(cookieValue(res, REFRESH_COOKIE)).toBeUndefined();
   });
 
   it("a disabled account cannot sign in with Google", async () => {
@@ -432,6 +421,6 @@ describe("Google login (FR-1.3)", () => {
       issuer.authorize(second.location, claims),
       second.stateCookie,
     ).expect(401);
-    expect(cookieValue(res, REFRESH_COOKIE)).toBeNull();
+    expect(cookieValue(res, REFRESH_COOKIE)).toBeUndefined();
   });
 });

@@ -12,14 +12,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AppModule } from "./app.module.js";
 import { parseEnv } from "./common/config/env.js";
 import { configureApp } from "./common/http/configure-app.js";
-
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`${name} is missing — run pnpm test:integration`);
-  }
-  return value;
-}
+import {
+  cookieValue,
+  flushRateLimits,
+  requireEnv,
+} from "./test-support/helpers.js";
 
 const ORIGIN = "http://localhost:5173";
 const env = parseEnv({
@@ -58,10 +55,7 @@ afterAll(async () => {
 
 // Rate-limit windows are shared by every request from 127.0.0.1; start each
 // test with empty counters so tests stay independent.
-beforeEach(async () => {
-  const keys = await redis.keys("rl:*");
-  if (keys.length > 0) await redis.del(...keys);
-});
+beforeEach(async () => flushRateLimits(redis));
 
 // ---------------------------------------------------------------- helpers
 
@@ -72,10 +66,7 @@ const PASSWORD = "correct horse battery staple";
 
 /** The raw refresh token from a Set-Cookie header (undefined if cleared). */
 function refreshFrom(res: request.Response): string | undefined {
-  const cookies = ([] as string[]).concat(res.headers["set-cookie"] ?? []);
-  const match = cookies.find((c) => c.startsWith(`${REFRESH_COOKIE}=`));
-  const value = match?.split(";")[0]?.slice(REFRESH_COOKIE.length + 1);
-  return value ? value : undefined;
+  return cookieValue(res, REFRESH_COOKIE);
 }
 
 function setCookieHeader(res: request.Response): string {
@@ -381,14 +372,5 @@ describe("hardening", () => {
       .get("/admin/queues")
       .set("authorization", `Bearer ${access}`)
       .expect(200);
-  });
-
-  it("/demo is locked to platform admins", async () => {
-    const { access } = await signup();
-    await http()
-      .post("/demo/ping")
-      .set("authorization", `Bearer ${access}`)
-      .send({ message: "hi" })
-      .expect(403);
   });
 });

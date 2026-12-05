@@ -6,7 +6,6 @@ import { RedisModule } from "./common/redis/redis.module.js";
 import { getBullMQConnectionOptions } from "./common/redis/redis.service.js";
 import { AppLoggerModule } from "./common/logging/logger.module.js";
 import { BullModule } from "@nestjs/bullmq";
-import { DemoProcessorModule } from "./modules/demo/demo.processor.module.js";
 import { NotifyProcessorModule } from "./modules/notify/notify.processor.module.js";
 
 /**
@@ -27,7 +26,6 @@ export class WorkerModule {
         BullModule.forRoot({
           connection: getBullMQConnectionOptions(env.REDIS_URL, true),
         }),
-        DemoProcessorModule,
         NotifyProcessorModule,
       ],
     };

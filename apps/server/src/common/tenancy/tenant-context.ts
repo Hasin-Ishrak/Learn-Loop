@@ -1,7 +1,7 @@
 import type { ClsService } from "nestjs-cls";
 
 /** CLS key holding the per-request tenant context (FR-1.10). */
-export const TENANT_CONTEXT_KEY = "tenant";
+const TENANT_CONTEXT_KEY = "tenant";
 
 /**
  * Who is acting and in which institution. Set once per request by the auth

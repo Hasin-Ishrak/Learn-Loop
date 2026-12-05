@@ -11,10 +11,10 @@ import {
   type UserRow,
 } from "./users.service.js";
 
-export const GOOGLE_ISSUER = new URL("https://accounts.google.com");
+const GOOGLE_ISSUER = new URL("https://accounts.google.com");
 /** Cookie holding the signed state/nonce/PKCE verifier of one sign-in. */
 export const OIDC_STATE_COOKIE = "ll_oidc";
-export const GOOGLE_FAILED = "Google sign-in failed. Try again.";
+const GOOGLE_FAILED = "Google sign-in failed. Try again.";
 
 /**
  * Where the OpenID Connect client configuration comes from. Production

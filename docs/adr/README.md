@@ -21,6 +21,7 @@ An ADR explains **why** the code looks the way it does; it is not a tutorial.
 | 0014   | [Permission caching and role-definition tier][14]   | Accepted | 2026-12-05 |
 | 0015   | [Phone OTP signup and login][15]                    | Accepted | 2026-12-05 |
 | 0016   | [TOTP 2FA and Google login][16]                     | Accepted | 2026-12-05 |
+| 0017   | [Phone OTP off without an SMS provider][17]         | Accepted | 2026-12-06 |
 
 [1]: ./0001-modular-monolith-three-entrypoints.md
 [2]: ./0002-monorepo-tooling.md
@@ -38,6 +39,7 @@ An ADR explains **why** the code looks the way it does; it is not a tutorial.
 [14]: ./0014-permission-caching.md
 [15]: ./0015-phone-otp-login.md
 [16]: ./0016-two-factor-and-google-login.md
+[17]: ./0017-phone-otp-off-without-sms-provider.md
 
 Statuses: `Proposed`, `Accepted`, `Deprecated`, `Superseded by NNNN`.
 

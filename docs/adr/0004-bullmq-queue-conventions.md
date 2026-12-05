@@ -36,3 +36,10 @@ API -> Redis -> Worker path end to end.
 - Bull Board must never be exposed publicly; production returns 404 for it.
 - The `demo` queue and its processor are temporary and will be deleted once
   real queues exist.
+
+## Note (2026-12-06)
+
+The temporary `demo` queue, `POST /demo/ping`, its processor and the
+`DemoPing*` schemas were removed; the `notify` queue (ADR 0013) is now the
+reference implementation of these conventions. The decision above is
+unchanged.

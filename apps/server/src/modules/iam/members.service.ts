@@ -7,7 +7,7 @@ import type {
   UpdateMemberRequest,
 } from "@learnloop/shared";
 
-import { pgCode } from "../../common/errors/pg-code.js";
+import { isUniqueViolation } from "../../common/errors/pg-code.js";
 import { ProblemException } from "../../common/errors/problem.js";
 import { decodeCursor, isUuid, toPage } from "../../common/http/cursor.js";
 import { TenantDb } from "../../common/tenancy/tenant-db.service.js";
@@ -163,7 +163,7 @@ export class MembersService {
         return after.rows[0]!;
       });
     } catch (error) {
-      if (pgCode(error) === "23505") {
+      if (isUniqueViolation(error)) {
         throw new ProblemException(409, {
           detail: "The member already has this role.",
         });

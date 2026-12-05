@@ -24,7 +24,7 @@ import { PermissionService } from "../iam/permission.service.js";
 import { canGrantRole } from "../iam/role-tiers.js";
 
 /** FR-1.12: invite tokens are secrets; slow down guessing per user. */
-export const ACCEPT_RATE_LIMIT = {
+const ACCEPT_RATE_LIMIT = {
   name: "invite-accept",
   limit: 10,
   windowSeconds: 15 * 60,

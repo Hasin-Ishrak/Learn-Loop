@@ -28,7 +28,7 @@ export function bearerToken(req: Request): string | undefined {
   return scheme?.toLowerCase() === "bearer" && token ? token : undefined;
 }
 
-export const UNAUTHENTICATED = new ProblemException(401, {
+const UNAUTHENTICATED = new ProblemException(401, {
   detail: "Missing or invalid access token.",
   headers: { "WWW-Authenticate": 'Bearer realm="learnloop"' },
 });

@@ -34,19 +34,20 @@ import {
   systemRoleId,
   type Harness,
 } from "./test-support/int-harness.js";
+import {
+  TestClock,
+  cookieValue,
+  flushRateLimits,
+} from "./test-support/helpers.js";
 
 /** A clock the tests move forward one TOTP step (30 s) at a time. */
-class TestClock extends Clock {
-  offsetMs = 0;
-  override now(): Date {
-    return new Date(Date.now() + this.offsetMs);
-  }
+class TotpTestClock extends TestClock {
   nextStep(): void {
     this.offsetMs += 30_000;
   }
 }
 
-const clock = new TestClock();
+const clock = new TotpTestClock();
 /** Every Nest log call while this file runs. */
 const logged: string[] = [];
 /** Secrets, recovery codes and tickets handed out; none may be logged. */
@@ -66,6 +67,8 @@ beforeAll(async () => {
   }
   h = await startHarness({
     override: (b) => b.overrideProvider(Clock).useValue(clock),
+    // Phone OTP on for the "phone OTP login also asks" case (ADR 0017).
+    env: { SMS_PROVIDER: "console" },
   });
 });
 
@@ -74,10 +77,7 @@ afterAll(async () => {
   vi.restoreAllMocks();
 });
 
-beforeEach(async () => {
-  const keys = await h.redis.keys("rl:*");
-  if (keys.length > 0) await h.redis.del(...keys);
-});
+beforeEach(async () => flushRateLimits(h.redis));
 
 // ------------------------------------------------------------------ helpers
 
@@ -168,10 +168,7 @@ async function ticketFor(user: PwUser): Promise<string> {
 }
 
 function cookieOf(res: { headers: Record<string, unknown> }): string | null {
-  const raw = res.headers["set-cookie"] as string[] | undefined;
-  const line = raw?.find((c) => c.startsWith(`${REFRESH_COOKIE}=`));
-  const value = line?.split(";")[0]!.slice(REFRESH_COOKIE.length + 1);
-  return value ? value : null;
+  return cookieValue(res, REFRESH_COOKIE) ?? null;
 }
 
 // --------------------------------------------------------- enrol and login
@@ -421,7 +418,7 @@ describe("TOTP 2FA (FR-1.3)", () => {
     // A challenge as the worker would leave it (code minted and hashed).
     const challengeId = randomUUID();
     const code = "424242";
-    const pepper = h.app.get(ConfigService).get("OTP_PEPPER");
+    const pepper = h.app.get(ConfigService).get("OTP_PEPPER")!;
     await h.admin.query(
       `INSERT INTO otp_challenges (id, phone, code_hash, expires_at)
        VALUES ($1, $2, $3, $4)`,

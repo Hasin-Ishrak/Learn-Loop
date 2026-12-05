@@ -11,6 +11,7 @@ import { AppModule } from "../app.module.js";
 import { parseEnv, type Env } from "../common/config/env.js";
 import { configureApp } from "../common/http/configure-app.js";
 import { TokenService } from "../modules/auth/token.service.js";
+import { requireEnv } from "./helpers.js";
 
 /**
  * Integration-test harness (never built: excluded in tsconfig.build.json).
@@ -18,12 +19,6 @@ import { TokenService } from "../modules/auth/token.service.js";
  * users, institutions and memberships directly as the superuser, so tests
  * that are not about signup or invites stay fast and free of rate limits.
  */
-
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is missing — run pnpm test:integration`);
-  return value;
-}
 
 export const ORIGIN = "http://localhost:5173";
 
@@ -35,6 +30,7 @@ export function integrationEnv(extra: Record<string, string> = {}): Env {
     REDIS_URL: requireEnv("TEST_REDIS_URL"),
     WEB_ORIGIN: ORIGIN,
     JWT_SECRET: "int-test-secret-int-test-secret-000003",
+    // Phone OTP stays off unless a test passes SMS_PROVIDER (ADR 0017).
     OTP_PEPPER: "test-otp-pepper-test-otp-pepper-000001",
     ENCRYPTION_KEY: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
     ...extra,

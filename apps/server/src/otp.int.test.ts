@@ -30,15 +30,8 @@ import {
   SmsSender,
   type OutgoingSms,
 } from "./modules/notify/sms.service.js";
+import { flushRateLimits, TestClock } from "./test-support/helpers.js";
 import { startHarness, type Harness } from "./test-support/int-harness.js";
-
-/** A clock the tests can move forward. */
-class TestClock extends Clock {
-  offsetMs = 0;
-  override now(): Date {
-    return new Date(Date.now() + this.offsetMs);
-  }
-}
 
 const clock = new TestClock();
 const outbox: OutgoingSms[] = [];
@@ -79,6 +72,8 @@ beforeAll(async () => {
 
   h = await startHarness({
     override: (b) => b.overrideProvider(Clock).useValue(clock),
+    // Phone OTP is off without a provider (ADR 0017); these tests need it on.
+    env: { SMS_PROVIDER: "console" },
   });
   queue = new Queue(QUEUE_NAMES.notify, {
     connection: new Redis(h.env.REDIS_URL, { maxRetriesPerRequest: null }),
@@ -108,10 +103,7 @@ afterAll(async () => {
   await h.close();
 });
 
-beforeEach(async () => {
-  const keys = await h.redis.keys("rl:*");
-  if (keys.length > 0) await h.redis.del(...keys);
-});
+beforeEach(() => flushRateLimits(h.redis));
 afterEach(() => {
   clock.offsetMs = 0;
 });

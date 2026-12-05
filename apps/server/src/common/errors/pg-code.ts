@@ -9,3 +9,8 @@ export function pgCode(error: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** True when the statement hit a unique index (SQLSTATE 23505). */
+export function isUniqueViolation(error: unknown): boolean {
+  return pgCode(error) === "23505";
+}

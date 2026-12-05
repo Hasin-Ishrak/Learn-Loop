@@ -19,6 +19,7 @@ import { ConsoleSmsSender, SmsSender } from "./sms.service.js";
     OtpDeliveryService,
     Clock,
     // SMS_PROVIDER=console is the only provider so far (env-validated).
+    // Unset SMS_PROVIDER: OtpDeliveryService never calls the sender.
     { provide: SmsSender, useClass: ConsoleSmsSender },
   ],
 })
