@@ -10,7 +10,7 @@ import { GoogleAuthService, OIDC_STATE_COOKIE } from "./google-auth.service.js";
 import { clientIp, readCookie, setRefreshCookie } from "./refresh-cookie.js";
 import { OIDC_STATE_TTL_SECONDS } from "./token.service.js";
 
-export const GOOGLE_CALLBACK_RATE_LIMIT = {
+const GOOGLE_CALLBACK_RATE_LIMIT = {
   name: "google",
   limit: 30,
   windowSeconds: 15 * 60,

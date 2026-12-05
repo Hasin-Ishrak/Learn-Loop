@@ -16,9 +16,9 @@ async function bootstrap(): Promise<void> {
   // Graceful shutdown on SIGTERM/SIGINT.
   app.enableShutdownHooks();
 
-  // An application context has no HTTP listener, so Node would exit as soon as
-  // bootstrap resolves. Hold the event loop open until a signal shuts us down.
-  setInterval(() => {}, 60_000);
+  // No keep-alive timer: the BullMQ workers registered by the processor
+  // modules (notify) hold open Redis connections, which keep the process
+  // running until a signal shuts it down.
 
   app.get(Logger).log("worker started");
 }

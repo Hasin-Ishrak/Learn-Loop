@@ -4,7 +4,7 @@ const booleanString = z
   .enum(["true", "false"])
   .transform((value) => value === "true");
 
-export const envSchema = z
+const envSchema = z
   .object({
     NODE_ENV: z
       .enum(["development", "test", "production"])
@@ -40,10 +40,12 @@ export const envSchema = z
       .string()
       .min(3)
       .default("LearnLoop <no-reply@learnloop.local>"),
-    // Phone OTP (Module 1.5). HMAC key for stored OTP codes; 32+ characters.
-    OTP_PEPPER: z.string().min(32, "must be at least 32 characters"),
-    // Only "console" exists so far: it prints the SMS in development only.
-    SMS_PROVIDER: z.enum(["console"]).default("console"),
+    // Phone OTP (Module 1.5, ADR 0017). Unset SMS_PROVIDER switches phone
+    // OTP login off (its routes answer 404). Only "console" exists so far:
+    // it prints the SMS in development only.
+    SMS_PROVIDER: z.enum(["console"]).optional(),
+    // HMAC key for stored OTP codes; 32+ characters. Required with a provider.
+    OTP_PEPPER: z.string().min(32, "must be at least 32 characters").optional(),
     // 2FA (Module 1.6). AES-256-GCM key for TOTP secrets (spec 14.1):
     // base64 of exactly 32 random bytes.
     ENCRYPTION_KEY: z
@@ -73,6 +75,10 @@ export const envSchema = z
         "set all of GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI, or none",
       path: ["GOOGLE_CLIENT_ID"],
     },
+  )
+  .refine(
+    (env) => env.SMS_PROVIDER === undefined || env.OTP_PEPPER !== undefined,
+    { message: "required when SMS_PROVIDER is set", path: ["OTP_PEPPER"] },
   )
   .transform((env) => ({
     ...env,

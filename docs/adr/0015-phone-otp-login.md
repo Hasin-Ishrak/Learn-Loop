@@ -1,6 +1,8 @@
 # ADR 0015 — Phone OTP signup and login
 
-- **Status:** Accepted
+- **Status:** Accepted (extended by
+  [0017](./0017-phone-otp-off-without-sms-provider.md): off without an SMS
+  provider)
 - **Date:** 2026-12-05
 
 ## Context

@@ -28,7 +28,7 @@ import {
 } from "./users.service.js";
 
 /** FR-1.12 limits for the auth endpoints (per client IP unless noted). */
-export const AUTH_RATE_LIMITS = {
+const AUTH_RATE_LIMITS = {
   signup: { name: "signup", limit: 5, windowSeconds: 60 * 60 },
   // Keyed by IP + email: slows password guessing on one account without
   // letting one noisy client lock everybody out.
@@ -39,9 +39,9 @@ export const AUTH_RATE_LIMITS = {
 } as const;
 
 /** The single answer for every failed login (no user enumeration). */
-export const INVALID_CREDENTIALS = "Invalid email or password.";
+const INVALID_CREDENTIALS = "Invalid email or password.";
 /** The single answer for every failed refresh. */
-export const INVALID_SESSION = "Session expired. Sign in again.";
+const INVALID_SESSION = "Session expired. Sign in again.";
 
 /**
  * A rejected refresh. `keepCookie` is true for the concurrent-refresh race:
@@ -68,7 +68,7 @@ export type LoginOutcome =
   | { kind: "mfa"; body: MfaRequiredResponse };
 
 /** Shown when the active institution requires 2FA and the user has none. */
-export const MFA_REQUIRED_DETAIL =
+const MFA_REQUIRED_DETAIL =
   "This institution requires two-factor authentication for your role. Turn it on first.";
 
 @Injectable()

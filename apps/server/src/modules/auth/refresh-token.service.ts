@@ -11,7 +11,7 @@ import { DatabaseService } from "../../common/database/database.service.js";
  * as a benign race (two tabs refreshing at once): the loser gets 401 but the
  * family survives. Any later reuse is theft and revokes the family (ADR 0010).
  */
-export const REUSE_GRACE_SECONDS = 10;
+const REUSE_GRACE_SECONDS = 10;
 
 export type RotateResult =
   | {
@@ -27,7 +27,7 @@ export type RotateResult =
       userId?: string;
     };
 
-export function hashRefreshToken(token: string): string {
+function hashRefreshToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 

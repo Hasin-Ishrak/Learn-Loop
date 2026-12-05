@@ -12,6 +12,8 @@ import { SmsSender } from "./sms.service.js";
  * Worker side of a phone OTP (ADR 0015). The code is minted HERE, right
  * before sending; only its HMAC is stored. A retried job mints a new code,
  * which replaces the earlier one. Closed or expired challenges are skipped.
+ * Without SMS_PROVIDER (ADR 0017) a job that still arrives is completed
+ * without sending, so it never retries or crash-loops.
  */
 @Injectable()
 export class OtpDeliveryService {
@@ -26,12 +28,16 @@ export class OtpDeliveryService {
 
   /** Returns false when there is nothing to send. */
   async deliver(job: SmsOtpJob): Promise<boolean> {
+    const pepper = this.config.get("OTP_PEPPER");
+    if (this.config.get("SMS_PROVIDER") === undefined || !pepper) {
+      this.logger.warn(
+        { event: "otp.sms.disabled", challengeId: job.challengeId },
+        "No SMS provider configured; OTP job dropped",
+      );
+      return false;
+    }
     const code = newOtpCode();
-    const codeHash = hashOtpCode(
-      this.config.get("OTP_PEPPER"),
-      job.challengeId,
-      code,
-    );
+    const codeHash = hashOtpCode(pepper, job.challengeId, code);
     const rows = await this.database.db.execute<{
       phone: string;
       expires_at: Date;

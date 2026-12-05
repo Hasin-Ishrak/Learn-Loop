@@ -8,7 +8,7 @@ const UUID_RE =
  * Lists in Module 1 are keyset-paginated by their UUID primary key; the
  * cursor is the last id of the previous page, base64url-encoded.
  */
-export function encodeCursor(lastId: string): string {
+function encodeCursor(lastId: string): string {
   return Buffer.from(lastId, "utf8").toString("base64url");
 }
 

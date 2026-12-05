@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { sql } from "@learnloop/db";
 import type { Branch, CursorPage } from "@learnloop/shared";
 
-import { pgCode } from "../../common/errors/pg-code.js";
+import { isUniqueViolation, pgCode } from "../../common/errors/pg-code.js";
 import { ProblemException } from "../../common/errors/problem.js";
 import { decodeCursor, isUuid, toPage } from "../../common/http/cursor.js";
 import { TenantDb } from "../../common/tenancy/tenant-db.service.js";
@@ -95,7 +95,7 @@ export class BranchesService {
 }
 
 function duplicateName(error: unknown): unknown {
-  return pgCode(error) === "23505"
+  return isUniqueViolation(error)
     ? new ProblemException(409, {
         detail: "A branch with this name already exists.",
       })

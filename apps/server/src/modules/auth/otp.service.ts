@@ -24,13 +24,13 @@ import { AuthService, type LoginOutcome } from "./auth.service.js";
 import { DuplicateUserError, UsersService } from "./users.service.js";
 
 /** FR-1.12 limits for sending codes. */
-export const OTP_RATE_LIMITS = {
+const OTP_RATE_LIMITS = {
   requestPerIp: { name: "otp-ip", limit: 20, windowSeconds: 60 * 60 },
   requestPerPhone: { name: "otp-phone", limit: 5, windowSeconds: 60 * 60 },
 } as const;
 
 /** The single answer for every failed verification. */
-export const INVALID_CODE = "Invalid or expired code.";
+const INVALID_CODE = "Invalid or expired code.";
 
 /**
  * Phone OTP login and signup (FR-1.1, ADR 0015).
@@ -40,6 +40,9 @@ export const INVALID_CODE = "Invalid or expired code.";
  * the same work and gives the same answer whether or not the phone has an
  * account. `verify` counts the attempt atomically, compares in constant time
  * and consumes the challenge with a conditional UPDATE (single use).
+ *
+ * Off without SMS_PROVIDER (ADR 0017): the controller calls
+ * `requireEnabled` first, so both routes answer 404 before any work.
  */
 @Injectable()
 export class OtpService {
@@ -54,6 +57,16 @@ export class OtpService {
     private readonly auth: AuthService,
     @InjectQueue(QUEUE_NAMES.notify) private readonly notify: Queue,
   ) {}
+
+  /** True when an SMS provider is configured (env guarantees OTP_PEPPER). */
+  get enabled(): boolean {
+    return this.config.get("SMS_PROVIDER") !== undefined;
+  }
+
+  /** RFC 9457 404 when phone OTP is off, like Google login (ADR 0016). */
+  requireEnabled(): void {
+    if (!this.enabled) throw new ProblemException(404);
+  }
 
   async request(input: OtpRequest, ip: string): Promise<OtpRequestResponse> {
     await this.rateLimit.consume(OTP_RATE_LIMITS.requestPerIp, ip);
@@ -111,7 +124,7 @@ export class OtpService {
     if (
       !challenge ||
       !otpCodeMatches(
-        this.config.get("OTP_PEPPER"),
+        this.pepper(),
         challenge.id,
         input.code,
         challenge.code_hash,
@@ -179,5 +192,11 @@ export class OtpService {
       };
     }
     return this.auth.completeLogin(user);
+  }
+
+  private pepper(): string {
+    const pepper = this.config.get("OTP_PEPPER");
+    if (!pepper) throw new Error("OTP_PEPPER is not configured");
+    return pepper;
   }
 }

@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { and, eq, isNull, users } from "@learnloop/db";
 
 import { DatabaseService } from "../../common/database/database.service.js";
+import { isUniqueViolation } from "../../common/errors/pg-code.js";
 
 export type UserRow = typeof users.$inferSelect;
 
@@ -129,12 +130,4 @@ export class UsersService {
     const user = await this.findById(id);
     return user?.status === "active" && user.isPlatformAdmin;
   }
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  // Drizzle wraps driver errors and keeps the pg error as `cause`.
-  for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
-    if ((e as { code?: string }).code === "23505") return true;
-  }
-  return false;
 }

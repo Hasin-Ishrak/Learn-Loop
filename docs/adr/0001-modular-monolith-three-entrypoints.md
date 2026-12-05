@@ -65,3 +65,9 @@ Rules that keep the split honest:
   handles.
 - Extracting a service later is a deployment change, not a rewrite, because the
   module boundaries already exist.
+
+## Note (2026-12-06)
+
+The worker entry point no longer runs a keep-alive interval: its BullMQ
+`notify` worker holds open Redis connections. The scheduler keeps the
+interval until it has jobs. The decision above is unchanged.

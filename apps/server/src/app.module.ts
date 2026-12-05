@@ -20,7 +20,6 @@ import { BullBoardModule } from "@bull-board/nestjs";
 import { ExpressAdapter } from "@bull-board/express";
 import { BullMQAdapter } from "@bull-board/api/bullMQAdapter";
 import { QUEUE_NAMES } from "@learnloop/shared";
-import { DemoModule } from "./modules/demo/demo.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 
 /**
@@ -45,7 +44,6 @@ export class AppModule {
         BullModule.forRoot({
           connection: getBullMQConnectionOptions(env.REDIS_URL, false),
         }),
-        DemoModule,
         HealthModule,
         InstitutionsModule,
         InvitesModule,
@@ -58,10 +56,10 @@ export class AppModule {
                 adapter: ExpressAdapter,
                 middleware: PlatformAdminMiddleware,
               }),
-              BullBoardModule.forFeature(
-                { name: QUEUE_NAMES.demo, adapter: BullMQAdapter },
-                { name: QUEUE_NAMES.notify, adapter: BullMQAdapter },
-              ),
+              BullBoardModule.forFeature({
+                name: QUEUE_NAMES.notify,
+                adapter: BullMQAdapter,
+              }),
             ]
           : []),
       ],

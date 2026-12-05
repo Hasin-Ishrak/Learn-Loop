@@ -24,16 +24,32 @@ describe("auth settings", () => {
     expect(() => parseEnv(withoutSecret)).toThrow(/JWT_SECRET/);
   });
 
-  it("requires an OTP_PEPPER of 32+ characters; SMS_PROVIDER defaults to console", () => {
+  it("phone OTP is off without SMS_PROVIDER; then no OTP_PEPPER is needed", () => {
     const { OTP_PEPPER: _pepper, ...withoutPepper } = validSource;
-    expect(() => parseEnv(withoutPepper)).toThrow(/OTP_PEPPER/);
-    expect(() =>
-      parseEnv({ ...validSource, OTP_PEPPER: "p".repeat(31) }),
-    ).toThrow(/OTP_PEPPER: must be at least 32 characters/);
-    expect(parseEnv(validSource).SMS_PROVIDER).toBe("console");
+    const env = parseEnv(withoutPepper);
+    expect(env.SMS_PROVIDER).toBeUndefined();
+    expect(env.OTP_PEPPER).toBeUndefined();
+    expect(parseEnv(validSource).SMS_PROVIDER).toBeUndefined();
     expect(() => parseEnv({ ...validSource, SMS_PROVIDER: "twilio" })).toThrow(
       /SMS_PROVIDER/,
     );
+  });
+
+  it("requires an OTP_PEPPER of 32+ characters when SMS_PROVIDER is set", () => {
+    const { OTP_PEPPER: _pepper, ...withoutPepper } = validSource;
+    expect(() =>
+      parseEnv({ ...withoutPepper, SMS_PROVIDER: "console" }),
+    ).toThrow(/OTP_PEPPER: required when SMS_PROVIDER is set/);
+    expect(() =>
+      parseEnv({
+        ...validSource,
+        SMS_PROVIDER: "console",
+        OTP_PEPPER: "p".repeat(31),
+      }),
+    ).toThrow(/OTP_PEPPER: must be at least 32 characters/);
+    expect(
+      parseEnv({ ...validSource, SMS_PROVIDER: "console" }).SMS_PROVIDER,
+    ).toBe("console");
   });
 
   it("requires ENCRYPTION_KEY as base64 of exactly 32 bytes", () => {

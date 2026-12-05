@@ -7,7 +7,7 @@
 > 2. Append a dated entry to **Session log** describing what changed and what was verified.
 > 3. Do not remove history from the session log unless the user asks.
 >
-> Last updated: **2026-12-05**
+> Last updated: **2026-12-06**
 
 ---
 
@@ -53,7 +53,7 @@ Node target: **22**. Local Windows machine used for verification ran Node
   stored in CLS (`nestjs-cls`) under `correlationId`.
 - Redaction of `authorization` and `cookie` headers (and credential/PII body
   fields) in logs.
-- Unit tests for env parsing, e2e tests for health and the demo queue (Vitest + supertest).
+- Unit tests for env parsing, e2e tests for health (Vitest + supertest).
 - Dockerfile for a production image (all three entry points share one image).
 - Local infrastructure stack in `infra/`: Postgres 16 + pgvector, Redis 7
   (AOF), Mailpit, with a two-role Postgres model and init scripts.
@@ -65,8 +65,9 @@ Node target: **22**. Local Windows machine used for verification ran Node
   `TenantContext` (CLS) + `TenantDb` in the server. ADR 0009.
 - NestJS API connected to Postgres as `learnloop_app` via `DatabaseModule`.
 - Drizzle migrations run as `learnloop_owner` (`DATABASE_MIGRATION_URL`).
-- `RedisModule`/`RedisService` for the API; BullMQ `demo` queue end to end
-  (API producer → worker processor, Zod-validated payloads, idempotent `jobId`).
+- `RedisModule`/`RedisService` for the API; BullMQ `notify` queue end to end
+  (API producer → worker processor, Zod-validated id-only payloads,
+  deterministic `jobId`). The Phase 0 `demo` queue was removed 2026-12-06.
 - Bull Board mounted at `/admin/queues`, development only, platform admins only.
 - **Module 1.2 (auth core):** email signup/login (Argon2id), 15-min HS256
   access JWT, rotating hashed refresh token in the `ll_rt` cookie with family
@@ -88,6 +89,7 @@ Node target: **22**. Local Windows machine used for verification ran Node
   `/auth/otp/verify` (login, or phone-only signup with `fullName`), codes
   minted by the worker and stored as an HMAC, 5-minute expiry, 5
   attempts, single use, rate limits, console SMS provider. ADR 0015.
+  Switched off (404) unless `SMS_PROVIDER` is set (ADR 0017).
 - **Module 1.6 (2FA + Google):** TOTP 2FA (enrol/verify/disable,
   AES-GCM secrets, replay protection, recovery codes, MFA ticket for
   every login path), mandatory 2FA per institution for Owner/Admin/
@@ -100,7 +102,7 @@ Node target: **22**. Local Windows machine used for verification ran Node
   schemas, permission keys, system roles and `ROLE_PERMISSIONS` (RBAC map;
   seeded into the database, not enforced by the API yet).
 - `@learnloop/testing`: Testcontainers helpers with two-tier tests.
-- ADRs 0001-0016 with an index (`docs/adr/README.md`); README quick start,
+- ADRs 0001-0017 with an index (`docs/adr/README.md`); README quick start,
   ports, scripts, structure, troubleshooting.
 - GitHub Actions CI (`.github/workflows/ci.yml`): parallel `verify` and
   `integration` jobs, least-privilege permissions, pnpm from `packageManager`,
@@ -113,12 +115,12 @@ Node target: **22**. Local Windows machine used for verification ran Node
 ### Not done yet
 
 - Module 1 is in progress (sub-steps 1.7-1.9 remain): no guardians,
-  onboarding or impersonation. No real SMS provider
-  (`SMS_PROVIDER=console` only). Google login is tested only against a
+  onboarding or impersonation. No real SMS provider, so phone OTP
+  login is off by default (`SMS_PROVIDER` unset: both OTP routes answer
+  404; `console` only prints in development). Google login is tested only against a
   local OpenID issuer. The plan is summarized in
   section 11.
 - No academic tables (sessions, courses, sections, enrollments): Phase 2.
-- No feature modules beyond health and the temporary `demo` queue.
 - `/health/ready` covers Postgres and Redis; there are no other dependency
   probes (e.g. object storage, mail).
 - The scheduler does not connect to the database yet (the worker does,
@@ -135,10 +137,11 @@ Node target: **22**. Local Windows machine used for verification ran Node
 ```
 apps/server/src/
   main.api.ts              HTTP app: env, pino, CORS, shutdown hooks, listen
-  main.worker.ts           application context + BullMQ processors + keep-alive
+  main.worker.ts           application context + BullMQ processors (they keep it alive)
   main.scheduler.ts        application context + keep-alive (no jobs yet)
-  app.module.ts            API root: Config, Logger, CLS, DB, Redis, BullMQ, demo, health
-  worker.module.ts         Config, Logger, Redis, BullMQ, processors
+  app.module.ts            API root: Config, Logger, CLS, DB, Redis, BullMQ, auth, IAM,
+                           institutions, invites, health, Bull Board (dev)
+  worker.module.ts         Config, Logger, DB, Redis, BullMQ, notify processor
   scheduler.module.ts      Config + Logger only
   common/
     config/env.ts          Zod schema + parseEnv() + loadEnv()
@@ -151,7 +154,8 @@ apps/server/src/
     logging/correlation-id.ts request ID helpers shared by pino + CLS
   modules/
     health/                live + ready (real Postgres/Redis probes)
-    demo/                  temporary queue producer (API) and processor (worker)
+    auth/, iam/, institutions/, invites/   Module 1 API features
+    notify/                worker only: notify queue processor (email, SMS)
 ```
 
 Boot order:
@@ -173,9 +177,10 @@ constructed, and e2e tests can inject a test env without touching `process.env`.
   `env.API_PORT`.
 - **Worker / scheduler**: `NestFactory.createApplicationContext`,
   `enableShutdownHooks()`, logs the started message.
-  They also run `setInterval(() => {}, 60_000)` to keep the Node event loop alive.
-  Without it, an application context exits immediately because it has no HTTP
-  listener. Keep this unless a real consumer (queue/job loop) keeps the process alive.
+  The scheduler runs `setInterval(() => {}, 60_000)` to keep the Node event
+  loop alive: an application context has no HTTP listener and would exit
+  immediately. The worker no longer needs it: the BullMQ `notify` worker holds
+  open Redis connections (verified 2026-12-06).
 
 ### Health
 
@@ -252,8 +257,8 @@ Schema is in `apps/server/src/common/config/env.ts`.
 | `COOKIE_SECURE`             | no       | `true` in production                   | `true` \| `false`; refresh cookie Secure flag |
 | `SMTP_URL`                  | no       | `smtp://localhost:1025`                | outbound email (Mailpit locally)              |
 | `MAIL_FROM`                 | no       | `LearnLoop <no-reply@learnloop.local>` | sender of invite emails                       |
-| `OTP_PEPPER`                | **yes**  | —                                      | HMAC key for OTP codes, 32+ characters        |
-| `SMS_PROVIDER`              | no       | `console`                              | prints SMS in development only                |
+| `SMS_PROVIDER`              | no       | — (phone OTP off)                      | `console` prints SMS in development only      |
+| `OTP_PEPPER`                | with SMS | —                                      | HMAC key for OTP codes, 32+ characters        |
 | `ENCRYPTION_KEY`            | **yes**  | —                                      | AES-256-GCM key, base64 of 32 bytes           |
 | `GOOGLE_CLIENT_ID`          | no       | —                                      | Google login; all three or none               |
 | `GOOGLE_CLIENT_SECRET`      | no       | —                                      | Google login; all three or none               |
@@ -405,6 +410,26 @@ Healthchecks: `pg_isready`, `redis-cli ping`, `wget --spider /livez`
 is Postgres 16 — do not "upgrade" it to 17, the volume is not compatible and
 the project targets 16.
 
+### Hosted database (Neon)
+
+The main checkout's `.env` files point at a Neon project instead of the
+local Docker Postgres (Redis and Mailpit still run locally):
+
+- Project `LearnLoop` (`square-queen-89648687`), AWS ap-southeast-1, org
+  `org-lingering-waterfall-64233368`, branch `main`, database `learnloop`.
+- **Postgres 18** (Neon's default; `neon init` cannot pick a version). Kept
+  on 18 by the user's choice on 2026-12-06. Local Docker and Testcontainers
+  stay on 16, so features newer than 16 must not be used in migrations.
+- Same two-role model, created by SQL (not the Neon console, whose roles
+  join `neon_superuser`): `learnloop_owner` owns the database and schema,
+  `learnloop_app` is `NOSUPERUSER NOBYPASSRLS`; extensions and default
+  privileges mirror `infra/postgres/init/02`-`03`.
+- `DATABASE_URL` = pooled host + `learnloop_app`; `DATABASE_MIGRATION_URL` =
+  direct host + `learnloop_owner`; both `sslmode=verify-full`, no
+  `channel_binding`. The old Docker URLs stay as comments.
+- `neon init` also wrote Neon's admin URLs to the root `.env.local` and a
+  `.neon` link file (both gitignored). No `neon.ts` (`--no-config`).
+
 Postgres uses a **two-role** model created by the init scripts:
 
 | Role              | Used by    | Rights                                                                                                      |
@@ -504,7 +529,9 @@ before pushing.
    header; CLS mirrors it.
 8. **Health response contract lives in `@learnloop/shared`.** Update the schema
    and rebuild shared when the contract changes.
-9. **Worker/scheduler need a keep-alive** until they have real long-running work.
+9. **The scheduler needs a keep-alive** until it has real long-running work.
+   The worker is kept alive by its BullMQ workers; a worker build without any
+   processor would need the keep-alive back.
 10. **Never commit `.env`.** Only `.env.example` is tracked.
 11. `@learnloop/shared` must be built before server typecheck/test in a fresh
     checkout. `pnpm build` (Turbo) or the server `build` script handles this.
@@ -526,9 +553,11 @@ before pushing.
     applied migrations in `drizzle.__drizzle_migrations`.
 18. **Queue names come from `QUEUE_NAMES`** in `@learnloop/shared`; never
     hardcode a queue name string.
-19. **Deterministic job IDs for idempotency:** callers may pass `jobKey`, which
-    becomes the BullMQ `jobId`; duplicate keys are ignored.
-20. **Validate job data with Zod in the processor** (`DemoPingJobSchema` style).
+19. **Deterministic job IDs for idempotency:** producers derive the BullMQ
+    `jobId` from the entity id (e.g. `invite-<id>`, `otp-<challengeId>`);
+    duplicate ids are ignored.
+20. **Validate job data with Zod in the processor** (`EmailInviteJobSchema` /
+    `SmsOtpJobSchema` in `NotifyProcessor`).
 21. **Workers never hold sockets;** the API process never registers
     `@Processor` classes.
 22. **Worker connections use `maxRetriesPerRequest: null`** (BullMQ requirement
@@ -618,14 +647,17 @@ apps/server/
   src/
     main.api.ts / main.worker.ts / main.scheduler.ts
     app.module.ts / worker.module.ts / scheduler.module.ts
-    app.e2e.test.ts / demo.e2e.test.ts / schemas.test.ts / queue.int.test.ts
+    app.e2e.test.ts / queue.int.test.ts
     auth.int.test.ts               # full auth flow vs real Postgres + Redis
     institutions.int.test.ts       # institutions, switching, branches, invites
     iam.int.test.ts                # route marking, role matrix, cache, members, roles
     otp.int.test.ts                # phone OTP signup/login, limits, logs
     two-factor.int.test.ts         # TOTP 2FA, MFA tickets, mandatory 2FA
     google.int.test.ts             # Google login vs a local OpenID issuer
+    otp-disabled.int.test.ts       # phone OTP off without SMS_PROVIDER (404)
     test-support/int-harness.ts    # boots the API, seeds data (not built)
+    test-support/helpers.ts        # requireEnv, TestClock, flushRateLimits,
+                                   # cookieValue (not built)
     common/
       config/env.ts, env.test.ts, config.module.ts
       context/context.module.ts
@@ -650,7 +682,6 @@ apps/server/
       crypto/recovery-code.ts    # 2FA recovery codes
     modules/
       health/health.module.ts, health.controller.ts, health.service.ts
-      demo/demo.module.ts, demo.controller.ts, demo.processor.module.ts, demo.processor.ts
       iam/iam.module.ts, permission.service.ts, role-tiers.ts(+test),
         members.{controller,service}.ts, roles.{controller,service}.ts
       institutions/institutions.{module,controller,service}.ts,
@@ -744,6 +775,7 @@ docs/
     0014-permission-caching.md
     0015-phone-otp-login.md
     0016-two-factor-and-google-login.md
+    0017-phone-otp-off-without-sms-provider.md
 
 infra/
   .env                        # gitignored local dev credentials
@@ -798,7 +830,7 @@ Out of Module 1: ABAC (FR-1.8/1.9), academic tables, `audit_logs`, web UI,
 storage. `TODO(openapi)`: spec 14.7 OpenAPI via @nestjs/swagger is deferred
 until the Module 1 endpoints are stable.
 
-Later: real worker processors (delete `demo` and the keep-alive intervals),
+Later: scheduler jobs (then delete the scheduler keep-alive interval),
 optional app services in `infra/docker-compose.yml`. Keep this document and
 `docs/adr/` updated; new decisions get a new ADR.
 
@@ -1677,3 +1709,165 @@ DELETE /roles`).
 - Google login against real Google (needs a Google Cloud client).
 - The web pages `/auth/google/done` and `/auth/mfa` (no web UI yet).
 - CI on GitHub for this change (not pushed).
+
+### 2026-12-06 — Phone OTP switched off without an SMS provider
+
+**Created**
+
+- `apps/server/src/otp-disabled.int.test.ts` (3): default harness env (no
+  provider), both OTP routes answer an RFC 9457 404 and write no
+  `otp_challenges` row or rate-limit key; the worker's delivery service
+  completes a stray `sms.otp` job without minting a code or sending.
+- `docs/adr/0017-phone-otp-off-without-sms-provider.md`; ADR 0015's status
+  line says "extended by 0017" (decision text unchanged).
+
+**Changed**
+
+- Env: `SMS_PROVIDER` optional with no default (unset = phone OTP off);
+  `OTP_PEPPER` required only when `SMS_PROVIDER` is set (refine, message
+  "required when SMS_PROVIDER is set"); unit tests updated.
+- `OtpService.enabled` / `requireEnabled()`; `AuthController` calls it first
+  in both OTP handlers (before parsing, rate limits, DB or queue work).
+  Routes stay `@Public()`.
+- `OtpDeliveryService.deliver` returns false with a warning
+  (`otp.sms.disabled`, challenge id only) when no provider is configured.
+  The `SmsSender` wiring (`ConsoleSmsSender`) is unchanged.
+- `.env.example`: `SMS_PROVIDER` and `OTP_PEPPER` commented out with a note.
+- `otp.int.test.ts` and `two-factor.int.test.ts` pass
+  `SMS_PROVIDER: "console"` to the harness; the harness default leaves it
+  unset (it still sets `OTP_PEPPER`).
+
+**Decisions**
+
+- Same pattern as Google login: feature kept, switched off by configuration,
+  404 problem from one check.
+- A stray job completes instead of failing, so BullMQ never retries it.
+
+**Verified**
+
+- `format:check` clean; `turbo run lint typecheck test build` -> 19/19;
+  unit tests: shared 32, web 8, db 4, server 73.
+- `test:integration`: db 33/33, server 103/103 (auth 18, institutions 24,
+  iam 19, otp 12, otp-disabled 3, queue 2, two-factor 17, google 8).
+- Deliberate break: removing the 404 check in `requireEnabled` failed
+  "both routes answer a 404 problem and write nothing" (expected 404, got
+  202). Restored; 3/3 pass.
+
+**Not verified**
+
+- The dev API/worker with a real `.env` (not touched; an existing local
+  `.env` with `SMS_PROVIDER=console` keeps phone OTP on).
+- CI on GitHub for this change (not pushed).
+
+### 2026-12-06 — Cleanup and refactor pass
+
+Behaviour-preserving: no API response, status code, security rule, schema
+or migration changed.
+
+**Created**
+
+- `apps/server/src/test-support/helpers.ts` (not built): `requireEnv`,
+  `TestClock`, `flushRateLimits(redis)`, `cookieValue(res, name)`, shared by
+  the server integration tests.
+- `isUniqueViolation(error)` in `common/errors/pg-code.ts`.
+- Dated notes (no decision change) at the end of ADR 0001 (worker
+  keep-alive gone) and ADR 0004 (demo queue removed).
+
+**Removed**
+
+- The Phase 0 demo queue: `modules/demo/*` (`POST /demo/ping`,
+  `DemoModule`, `DemoProcessorModule`, `DemoProcessor`), its imports in
+  `app.module.ts` / `worker.module.ts`, its Bull Board registration, and
+  `QUEUE_NAMES.demo`, `DemoPingJobSchema`, `DemoPingRequestSchema` and their
+  types from `@learnloop/shared` (`testIntegration` queue kept). The
+  `notify` processor is the real replacement (section 11 planned this).
+- Tests that covered only the demo: `demo.e2e.test.ts` (3 tests),
+  `schemas.test.ts` (5 tests, all on the demo schemas) and the
+  "/demo is locked to platform admins" test in `auth.int.test.ts` (1 test).
+  Platform-admin gating stays covered by "Bull Board requires a platform
+  admin" and the `@PlatformAdmin` guard unit test.
+- The worker keep-alive `setInterval` in `main.worker.ts` (the scheduler
+  keeps its own).
+- The private `isUniqueViolation` copy in `users.service.ts`.
+- Duplicated `requireEnv`, rate-limit key flushing and Set-Cookie parsing in
+  `auth`, `institutions`, `iam`, `two-factor` and `google` integration
+  tests, and the duplicated `TestClock` in `two-factor.int.test.ts`.
+- `export` from constants/functions used only inside their own file
+  (`encodeCursor`, `IDEMPOTENCY_TTL_SECONDS`, `DEFAULT_PHONE_REGION`,
+  `TENANT_CONTEXT_KEY`, `UNAUTHENTICATED`, `AUTH_RATE_LIMITS`,
+  `INVALID_CREDENTIALS`, `INVALID_SESSION`, `MFA_REQUIRED_DETAIL`,
+  `GOOGLE_CALLBACK_RATE_LIMIT`, `GOOGLE_ISSUER`, `GOOGLE_FAILED`,
+  `refreshCookieOptions`, `REUSE_GRACE_SECONDS`, `hashRefreshToken`,
+  `JWT_ALGORITHM`, `MFA_AUDIENCE`, `OIDC_STATE_AUDIENCE`,
+  `SHARED_TTL_SECONDS`, `LOCAL_TTL_MS`, `ACCEPT_RATE_LIMIT`).
+
+**Changed**
+
+- `members`, `roles`, `branches` services use `isUniqueViolation` instead of
+  `pgCode(error) === "23505"`.
+- AGENTS.md: Done / Not done, server tree, entry point behaviour,
+  conventions 9, 19, 20, file map, next steps. README tech-stack row.
+
+**Decisions**
+
+- The worker keep-alive was dropped only after checking it: the
+  `NotifyProcessor` (`WorkerHost`) creates a BullMQ `Worker` whose blocking
+  Redis connection keeps the event loop alive.
+- `@PlatformAdmin` stays although no route uses it now (guard machinery,
+  unit-tested, needed for 1.9 impersonation).
+- Shared Zod contracts with no server consumer were kept: they are the
+  public API contract for the web app.
+- Done after merging with the SMS switch-off (both landed together):
+  `otp.int.test.ts` uses `TestClock` / `flushRateLimits` from `helpers.ts`,
+  and `OTP_RATE_LIMITS`, `INVALID_CODE` (`otp.service.ts`) and `envSchema`
+  (`env.ts`) are no longer exported.
+- `base32Decode` exists only in `two-factor.int.test.ts`, so it stays there.
+
+**Verified**
+
+- No stale `TODO` markers found; `tsc --noUnusedLocals --noUnusedParameters`
+  on the server reports nothing.
+- `pnpm format:check` clean; `pnpm turbo run lint typecheck test build` ->
+  19/19 tasks; unit tests: shared 32, web 8, db 4, server 64 (was 72:
+  -3 `demo.e2e.test.ts`, -5 `schemas.test.ts`).
+- `pnpm test:integration`: db 33/33, server 99/99 (was 100: -1
+  "/demo is locked to platform admins").
+- Built worker (`node dist/main.worker.js`, no keep-alive) against the
+  local Redis: logged "worker started" and was still running when
+  `timeout 12` killed it (exit 124).
+- Combined with the SMS switch-off in one tree: `format:check` clean;
+  `turbo run lint typecheck test build` -> 19/19; unit tests: shared 32,
+  web 8, db 4, server 65; `test:integration`: db 33/33, server 102/102.
+
+**Not verified**
+
+- CI on GitHub (not pushed).
+
+### 2026-12-06 — Neon project for the dev database
+
+**Changed (local, gitignored)**
+
+- `neon init --no-config` created the Neon project `square-queen-89648687`
+  (Singapore) and linked the main checkout. A setup script created
+  `learnloop_owner` / `learnloop_app` with random passwords, the
+  `learnloop` database, the extensions and the privileges, then wrote
+  `apps/server/.env` and `packages/db/.env` (old values kept as comments).
+- `neon init` added `.neon` to the main checkout's `.gitignore`
+  (uncommitted there).
+- AGENTS.md: "Hosted database (Neon)" in section 7.
+
+**Decisions**
+
+- Neon runs Postgres 18 while the repo targets 16; kept by the user.
+- No `neon.ts` and no `@neon/*` packages (no new dependency).
+
+**Verified**
+
+- Both roles log in: `rolsuper=false`, `rolbypassrls=false`.
+- `pnpm db:migrate` applied 9 migrations; `db:check` 7/7 PASS.
+- As `learnloop_app`: 6 tables with forced RLS; `institutions` with no
+  context returns 0 rows; 7 system roles readable.
+
+**Not verified**
+
+- The API and worker running against Neon.

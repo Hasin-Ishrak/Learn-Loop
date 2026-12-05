@@ -95,6 +95,7 @@ export class AuthController {
     @Body() body: unknown,
     @Req() req: Request,
   ): Promise<OtpRequestResponse> {
+    this.otp.requireEnabled();
     const input = parseOrThrow(OtpRequestSchema, body);
     return this.otp.request(input, clientIp(req));
   }
@@ -107,6 +108,7 @@ export class AuthController {
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ): Promise<LoginResponse> {
+    this.otp.requireEnabled();
     const input = parseOrThrow(OtpVerifySchema, body);
     return this.respond(res, await this.otp.verify(input));
   }

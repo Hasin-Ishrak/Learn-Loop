@@ -15,17 +15,17 @@ plumbing, the web shell, testing and CI all work end to end. Product features
 
 ## Tech stack
 
-| Area           | Used now                                                                                                 | Planned (not implemented)       |
-| -------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Runtime        | Node 22 (Docker image), pnpm 12.21 via corepack, Turborepo 2                                             | —                               |
-| API            | NestJS 12 on Express, Zod 3 env/contract validation, pino + `nestjs-pino`, `nestjs-cls` correlation IDs  | Auth + ABAC guards (Module 1)   |
-| Jobs           | BullMQ 6 + `@nestjs/bullmq`, Bull Board (development only), demo queue                                   | Real queues for email/ingestion |
-| Database       | Postgres 16 + pgvector 0.8.7, Drizzle ORM 0.45 + drizzle-kit, two-role model (`learnloop_owner` / `app`) | Domain schema, RLS policies     |
-| Cache / broker | Redis 7 (AOF persistence)                                                                                | Rate limiting, sessions         |
-| Web            | TanStack Start 1.x (React 19, Router, Query), Vite, Tailwind CSS v4, Zod-validated `apiFetch`            | Login, app shell, domain pages  |
-| Testing        | Vitest 3 + SWC, supertest, Testcontainers (real Postgres/Redis)                                          | e2e / load / chaos suites       |
-| CI             | GitHub Actions: parallel `verify` and `integration` jobs, Turborepo cache                                | Deployment pipeline             |
-| Local infra    | Docker Compose: `pgvector/pgvector:pg16`, `redis:7-alpine`, Mailpit                                      | App services in Compose         |
+| Area           | Used now                                                                                                 | Planned (not implemented)      |
+| -------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Runtime        | Node 22 (Docker image), pnpm 12.21 via corepack, Turborepo 2                                             | —                              |
+| API            | NestJS 12 on Express, Zod 3 env/contract validation, pino + `nestjs-pino`, `nestjs-cls` correlation IDs  | Auth + ABAC guards (Module 1)  |
+| Jobs           | BullMQ 6 + `@nestjs/bullmq`, Bull Board (development only), notify queue (email/SMS)                     | Ingestion queues               |
+| Database       | Postgres 16 + pgvector 0.8.7, Drizzle ORM 0.45 + drizzle-kit, two-role model (`learnloop_owner` / `app`) | Domain schema, RLS policies    |
+| Cache / broker | Redis 7 (AOF persistence)                                                                                | Rate limiting, sessions        |
+| Web            | TanStack Start 1.x (React 19, Router, Query), Vite, Tailwind CSS v4, Zod-validated `apiFetch`            | Login, app shell, domain pages |
+| Testing        | Vitest 3 + SWC, supertest, Testcontainers (real Postgres/Redis)                                          | e2e / load / chaos suites      |
+| CI             | GitHub Actions: parallel `verify` and `integration` jobs, Turborepo cache                                | Deployment pipeline            |
+| Local infra    | Docker Compose: `pgvector/pgvector:pg16`, `redis:7-alpine`, Mailpit                                      | App services in Compose        |
 
 ## Prerequisites
 

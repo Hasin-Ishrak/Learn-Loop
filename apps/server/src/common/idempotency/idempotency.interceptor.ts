@@ -24,7 +24,7 @@ import { RedisService } from "../redis/redis.service.js";
 import { requireTenantContext } from "../tenancy/require-context.js";
 
 /** Stored responses are replayed for 24 hours (ADR 0011). */
-export const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
+const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
 /** How long an unfinished request holds its key (crash safety). */
 const IN_PROGRESS_TTL_SECONDS = 60;
 

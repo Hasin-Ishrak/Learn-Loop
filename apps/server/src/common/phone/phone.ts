@@ -3,7 +3,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { ProblemException } from "../errors/problem.js";
 
 /** Numbers without a country code are read as Bangladeshi (spec 1.1). */
-export const DEFAULT_PHONE_REGION = "BD";
+const DEFAULT_PHONE_REGION = "BD";
 
 /** E.164 (e.g. +8801712345678), or undefined if the number is not valid. */
 export function toE164(input: string): string | undefined {

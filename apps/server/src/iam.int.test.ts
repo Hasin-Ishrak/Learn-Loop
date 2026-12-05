@@ -32,6 +32,7 @@ import {
   tokenFor,
   type Harness,
 } from "./test-support/int-harness.js";
+import { flushRateLimits } from "./test-support/helpers.js";
 
 let h: Harness;
 
@@ -39,10 +40,7 @@ beforeAll(async () => {
   h = await startHarness();
 });
 afterAll(async () => h.close());
-beforeEach(async () => {
-  const keys = await h.redis.keys("rl:*");
-  if (keys.length > 0) await h.redis.del(...keys);
-});
+beforeEach(async () => flushRateLimits(h.redis));
 
 // ------------------------------------------------------------ route walk
 

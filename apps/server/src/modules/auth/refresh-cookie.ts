@@ -6,7 +6,7 @@ import type { ConfigService } from "../../common/config/config.module.js";
 /** The refresh cookie is only ever sent to /auth (refresh, logout, switch). */
 const COOKIE_PATH = "/auth";
 
-export function refreshCookieOptions(config: ConfigService): CookieOptions {
+function refreshCookieOptions(config: ConfigService): CookieOptions {
   return {
     httpOnly: true,
     secure: config.get("COOKIE_SECURE"),
