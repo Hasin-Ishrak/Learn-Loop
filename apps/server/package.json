@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @learnloop/db build && pnpm --filter @learnloop/shared build && tsc -p tsconfig.build.json",
+    "build": "pnpm --filter @learnloop/shared build && pnpm --filter @learnloop/db build && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
     "test": "vitest run",

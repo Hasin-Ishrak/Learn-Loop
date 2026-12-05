@@ -336,15 +336,15 @@ All `infra:*` and `db:*` scripts must be run from the repository root.
 
 `apps/server/package.json`:
 
-| Command                                          | Action                                                        |
-| ------------------------------------------------ | ------------------------------------------------------------- |
-| `build`                                          | Builds `@learnloop/shared`, then `tsc -p tsconfig.build.json` |
-| `typecheck`                                      | `tsc -p tsconfig.json --noEmit` (includes tests)              |
-| `lint`                                           | `eslint src`                                                  |
-| `test`                                           | `vitest run`                                                  |
-| `dev:api` / `dev:worker` / `dev:scheduler`       | `nest start --watch --entryFile main.*`                       |
-| `dev`                                            | `concurrently` all three dev scripts                          |
-| `start:api` / `start:worker` / `start:scheduler` | `node --enable-source-maps dist/main.*.js`                    |
+| Command                                          | Action                                                  |
+| ------------------------------------------------ | ------------------------------------------------------- |
+| `build`                                          | Builds `@learnloop/shared`, `@learnloop/db`, then `tsc` |
+| `typecheck`                                      | `tsc -p tsconfig.json --noEmit` (includes tests)        |
+| `lint`                                           | `eslint src`                                            |
+| `test`                                           | `vitest run`                                            |
+| `dev:api` / `dev:worker` / `dev:scheduler`       | `nest start --watch --entryFile main.*`                 |
+| `dev`                                            | `concurrently` all three dev scripts                    |
+| `start:api` / `start:worker` / `start:scheduler` | `node --enable-source-maps dist/main.*.js`              |
 
 `build` builds shared first so the exact command
 `pnpm --filter @learnloop/server build` works from a clean checkout.
@@ -1871,3 +1871,28 @@ or migration changed.
 **Not verified**
 
 - The API and worker running against Neon.
+
+### 2026-12-06 — Fix the server build order
+
+**Changed**
+
+- `apps/server/package.json` `build`: builds `@learnloop/shared` before
+  `@learnloop/db` (it was the other way round since Phase 0).
+- `packages/db/tsconfig.build.json` excludes `src/**/*.test.ts`: the
+  build no longer compiles the db tests into `dist/`. Those tests were the
+  only db files importing `@learnloop/shared` / `@learnloop/testing`.
+  `typecheck` (`tsconfig.json`) still checks them.
+
+**Verified**
+
+- Before: with every `dist/` deleted, the old db build config failed with
+  "Cannot find module '@learnloop/testing'" and "'@learnloop/shared'" (seen
+  in the main checkout, where the shared `dist/` was stale).
+- After: with every `dist/` deleted, `pnpm --filter @learnloop/server build`
+  exits 0 and `packages/db/dist` has no test files.
+- `format:check` clean; `turbo run lint typecheck test build --force` ->
+  19/19; unit tests: shared 32, web 8, db 4, server 65;
+  `test:integration`: db 33/33, server 102/102.
+- Main checkout after the PR #7 merge (before this fix, built with
+  `pnpm build`): API and worker boot against Neon + local Redis,
+  `/health/ready` 200, OTP routes 404, `/demo/ping` 404.
