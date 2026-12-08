@@ -23,7 +23,7 @@
     "@testcontainers/postgresql": "^12.2.2",
     "@testcontainers/redis": "^12.2.2",
     "drizzle-orm": "^0.45.4",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.1.1",
     "pg": "^8.23.1",
     "testcontainers": "^12.2.2"
   },
