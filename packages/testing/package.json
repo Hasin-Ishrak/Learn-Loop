@@ -20,12 +20,12 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@testcontainers/postgresql": "^12.2.2",
-    "@testcontainers/redis": "^12.2.2",
+    "@testcontainers/postgresql": "^12.2.3",
+    "@testcontainers/redis": "^12.2.3",
     "drizzle-orm": "^0.45.4",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.2.0",
     "pg": "^8.23.1",
-    "testcontainers": "^12.2.2"
+    "testcontainers": "^12.2.3"
   },
   "devDependencies": {
     "@learnloop/config": "workspace:*",
